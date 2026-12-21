@@ -30,3 +30,7 @@ Closing the window leaves WordGlow in the tray, by the clock. To quit, right-cli
 - Editorial, Neon, Ransom and Vinyl look best with the fonts that come with Microsoft Office. Without them they use ones that come with Windows.
 - With its window open, it uses about 500 to 800 MB of memory.
 - So far it has only been tested on Windows 11 with one screen.
+
+## Licence
+
+Copyright © 2026 SC136. WordGlow is free software under the [GNU General Public License, version 3](LICENSE): you can use, change and share it, and if you share a changed version, you have to share its code too.
