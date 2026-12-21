@@ -1,0 +1,32 @@
+<p align="center"><img src="preview/icon.png" width="96" alt=""></p>
+<h1 align="center">WordGlow</h1>
+<p align="center">Lyrics for your Windows desktop that light up word by word as they're sung.</p>
+
+<img src="preview/styles.webp" alt="The WordGlow window playing sample lyrics in the Elastic style, surrounded by the Flow, Ransom, Neon, LED, Editorial and Vinyl styles">
+
+WordGlow follows the song playing in Spotify, Apple Music, a browser or any other player that shows up in Windows' media controls. It needs no account or API key.
+
+- **Seven styles:** Flow, Elastic, Ransom, Neon, LED, Editorial and Vinyl.
+- **On your desktop too:** the lyrics float above your other windows, and clicks pass straight through them.
+- **Colours from the album cover**, or from the style you pick.
+- **Tune:** change the size, typeface, colours, position and timing.
+
+## Run it
+
+You need Windows 10 version 2004 or later, and the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0).
+
+```
+git clone https://github.com/SC136/wordglow
+cd wordglow
+dotnet run -c Release
+```
+
+Closing the window leaves WordGlow in the tray, by the clock. To quit, right-click its icon there.
+
+## Good to know
+
+- Lyrics come from [LRCLIB](https://lrclib.net), a free community database. To find them, WordGlow sends it the title, artist, album and length of whatever is playing, videos included.
+- Most lyrics there only have a time for each line. WordGlow estimates the words in between, so a word can light up a little early or late.
+- Editorial, Neon, Ransom and Vinyl look best with the fonts that come with Microsoft Office. Without them they use ones that come with Windows.
+- With its window open, it uses about 500 to 800 MB of memory.
+- So far it has only been tested on Windows 11 with one screen.
