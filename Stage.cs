@@ -56,7 +56,10 @@ sealed class Miniature : Border
     readonly Canvas _screen = new() { Width = Screen.Width, Height = Screen.Height };
     readonly double _scale, _pixelsPerDip;
     LyricStyle? _look;
-    double _alpha;
+    Pane? _pane;
+    RimView? _rim;
+    Func<double, double>? _beat;
+    double _alpha, _age;
 
     public Miniature(double width, double pixelsPerDip)
     {
@@ -70,7 +73,8 @@ sealed class Miniature : Border
         Child = _screen;
     }
 
-    public void Play(LyricStyle look, double scale)
+    /// <summary>Puts a style on, over the song's cover if there is one for the wallpaper, and with light round the edges if there is a beat for it.</summary>
+    public void Play(LyricStyle look, double scale, BitmapSource? glazed, Func<double, double>? beat)
     {
         var spot = Overlay.Spot(look, scale, SystemParameters.WorkArea);
         look.RenderScale = _pixelsPerDip * _scale;
@@ -79,12 +83,16 @@ sealed class Miniature : Border
         Canvas.SetTop(look.Root, spot.Top);
         var bar = SystemParameters.WorkArea;
         _screen.Children.Clear();
+        _pane = glazed is null ? null : new Pane(glazed, Screen.Width, Screen.Height, _scale);
+        if (_pane is not null) _screen.Children.Add(_pane);
         if (bar.Bottom < Screen.Height)
         {
             var taskbar = new System.Windows.Shapes.Rectangle { Width = Screen.Width, Height = Screen.Height - bar.Bottom, Fill = new SolidColorBrush(Color.FromArgb(0xC8, 0x14, 0x14, 0x18)) };
             Canvas.SetTop(taskbar, bar.Bottom);
             _screen.Children.Add(taskbar);
         }
+        _rim = (_beat = beat) is null ? null : new RimView { Width = Screen.Width, Height = Screen.Height };
+        if (_rim is not null) _screen.Children.Add(_rim);
         _screen.Children.Add(look.Root);
         _look = look;
     }
@@ -92,6 +100,8 @@ sealed class Miniature : Border
     public void Step(IReadOnlyList<Line> lines, double t, double dt)
     {
         if (_look is not null) _alpha = Overlay.Step(_look, lines, t, dt, _alpha);
+        _pane?.Sway(_age += dt);
+        _rim?.Paint(_look!.Colours, dt, _beat!);
     }
 
     /// <summary>The desktop picture, or a plain dark one when there is none or it can't be read.</summary>

@@ -12,7 +12,7 @@ public sealed class Backdrop : Grid
     // The colours are worked out on a small grid and stretched: they are soft anyway, and it costs next to nothing.
     const int Columns = 96, Rows = 60;
     static readonly byte[] Gamma = [.. Enumerable.Range(0, 4096).Select(i => (byte)Math.Round(255 * (i / 4095.0 <= 0.0031308 ? 12.92 * i / 4095.0 : 1.055 * Math.Pow(i / 4095.0, 1 / 2.4) - 0.055)))];
-    static readonly BitmapSource Noise = MakeNoise();
+    internal static readonly BitmapSource Noise = MakeNoise();
 
     readonly WriteableBitmap _bitmap = new(Columns, Rows, 96, 96, PixelFormats.Bgr32, null);
     readonly int[] _pixels = new int[Columns * Rows], _before = new int[Columns * Rows];
@@ -70,6 +70,14 @@ public sealed class Backdrop : Grid
         _grain.Viewport = new Rect(-_random.Next(200), -_random.Next(200), _grain.Viewport.Width, _grain.Viewport.Height);
     }
 
+    /// <summary>A palette's colours as a small still picture.</summary>
+    internal static BitmapSource Still(Palette palette)
+    {
+        var pixels = new int[Columns * Rows];
+        Fill(pixels, palette.Field, 0, 0);
+        return BitmapSource.Create(Columns, Rows, 96, 96, PixelFormats.Bgr32, null, pixels, Columns * 4);
+    }
+
     /// <summary>Colours the grid: each point takes the blobs near it, after the whole field is bent by slow waves so it flows like liquid.</summary>
     static void Fill(int[] pixels, IReadOnlyList<Blob> field, double gloom, double t)
     {
@@ -101,7 +109,7 @@ public sealed class Backdrop : Grid
     }
 
     // Colours are mixed in OKLab, where blue into orange passes through a clean rose instead of grey.
-    static (double L, double A, double B) ToLab(Color c)
+    internal static (double L, double A, double B) ToLab(Color c)
     {
         static double Linear(byte v) => v / 255.0 <= 0.04045 ? v / 255.0 / 12.92 : Math.Pow((v / 255.0 + 0.055) / 1.055, 2.4);
         double r = Linear(c.R), g = Linear(c.G), b = Linear(c.B);
@@ -111,7 +119,7 @@ public sealed class Backdrop : Grid
         return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s);
     }
 
-    static int FromLab(double lightness, double a, double b)
+    internal static int FromLab(double lightness, double a, double b)
     {
         double l = lightness + 0.3963377774 * a + 0.2158037573 * b, m = lightness - 0.1055613458 * a - 0.0638541728 * b, s = lightness - 0.0894841775 * a - 1.2914855480 * b;
         l *= l * l; m *= m * m; s *= s * s;

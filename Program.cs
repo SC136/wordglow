@@ -87,6 +87,8 @@ sealed class Controller
 
     readonly Overlay _overlay;
     readonly MediaWatcher _media = new();
+    readonly Wallpaper _wallpaper = new();
+    readonly Glow _glow;
     Tray? _tray;
     readonly Stopwatch _demoClock = Stopwatch.StartNew();
     readonly bool _demo;
@@ -98,6 +100,9 @@ sealed class Controller
     IReadOnlyList<Line>? _lines;
     bool _polling;
     DateTime? _pausedSince;
+    DateTime _heard;   // when a song was last playing
+    string _artKey = "";   // the song whose cover is here, or is known to be missing
+    (object For, BitmapSource Picture)? _glazed;
 
     /// <summary>Raised when anything the window shows changes: settings, colours, status or timing.</summary>
     internal event Action? Changed;
@@ -119,6 +124,7 @@ sealed class Controller
     public Controller(bool demo, string? style, bool openWindow)
     {
         _demo = demo;
+        _glow = new Glow(demo);
         if (style is not null) _settings = _settings with { Style = style };
         _overlay = new Overlay(Configure(Looks.Make(_settings.Style)), _settings.Size) { Clock = SongTime };
         _restyle.Tick += (_, _) =>
@@ -142,8 +148,8 @@ sealed class Controller
         _overlay.Show();
         _overlay.SetLines(_lines);
         // The overlay stops drawing once its words fade out; this wakes it for the next line or song.
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
-        timer.Tick += (_, _) => { if (_demo) _overlay.Wake(); else _ = Poll(); };
+        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(400) };   // any lower, and it waits while the window makes its tiles
+        timer.Tick += (_, _) => { if (_demo) _overlay.Wake(); else _ = Poll(); Decorate(); };
         timer.Start();
     }
 
@@ -183,6 +189,33 @@ sealed class Controller
 
     [StructLayout(LayoutKind.Sequential)] struct Box { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] static extern bool GetWindowRect(nint window, out Box box);
+
+    /// <summary>
+    /// Puts the cover on the wallpaper and light round the screens while a song plays. They stay for ten seconds after: players go
+    /// quiet between songs, and the desktop shouldn't blink then.
+    /// </summary>
+    void Decorate()
+    {
+        if (_demo || _playing is { Playing: true }) _heard = DateTime.Now;
+        bool on = Enabled && DateTime.Now - _heard < TimeSpan.FromSeconds(10);
+        bool ready = _demo || (_key.Length > 0 && _artKey == _key && !_restyle.IsEnabled);   // the last song's stay until the new cover is here and the lyrics wear its colours
+        _wallpaper.Show(ready && _settings.Wallpaper ? Glazed : null, on && _settings.Wallpaper);
+        _glow.Show(ready ? _overlay.Look.Colours : null, on && _settings.Glow, new WindowInteropHelper(_overlay).Handle);
+    }
+
+    /// <summary>How hard the music hit so many seconds ago, 0 to 1.</summary>
+    internal double Beat(double ago) => _glow.Beat(ago);
+
+    /// <summary>What the wallpaper shows: the album cover, or without one the lyrics' own colours.</summary>
+    internal BitmapSource Glazed
+    {
+        get
+        {
+            object of = CoverPicture ?? (object)(_settings.Colours.Length > 0 ? _settings.Colours : _settings.Style);
+            if (_glazed is not { } made || !made.For.Equals(of)) _glazed = made = (of, Pane.Soften(CoverPicture ?? Backdrop.Still(Looks.Make((string)of).Own)));
+            return made.Picture;
+        }
+    }
 
     async Task Poll()
     {
@@ -251,7 +284,7 @@ sealed class Controller
                 picture = new BitmapImage();
                 picture.BeginInit();
                 picture.StreamSource = new MemoryStream(art);
-                picture.DecodePixelHeight = 160;
+                picture.DecodePixelHeight = 256;
                 picture.CacheOption = BitmapCacheOption.OnLoad;
                 picture.EndInit();
             }
@@ -260,7 +293,9 @@ sealed class Controller
         {
             (colours, picture) = (null, null);
         }
-        if (np.Key == _key) Recolour(colours, picture);
+        if (np.Key != _key) return;
+        _artKey = _key;
+        Recolour(colours, picture);
     }
 
     /// <summary>Copies the settings and the song's colours onto a style.</summary>
@@ -321,9 +356,10 @@ sealed class Controller
 
 /// <summary>
 /// The user's choices, kept between runs in %LOCALAPPDATA%\WordGlow\settings.json. An empty Font means the style's own;
-/// empty Colours mean the album cover's, and otherwise it is the style whose colours to use.
+/// empty Colours mean the album cover's, and otherwise it is the style whose colours to use. Wallpaper: whether the cover goes behind the desktop icons.
+/// Glow: whether light runs round the screens.
 /// </summary>
-sealed record Settings(string Style = "Flow", string Font = "", double Size = 1, [property: JsonConverter(typeof(JsonStringEnumConverter))] Place Place = Place.Bottom, string Colours = "")
+sealed record Settings(string Style = "Flow", string Font = "", double Size = 1, [property: JsonConverter(typeof(JsonStringEnumConverter))] Place Place = Place.Bottom, string Colours = "", bool Wallpaper = false, bool Glow = false)
 {
     /// <summary>How version 1.0.0 saved the position. Read, but no longer written.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Top { get; init; }

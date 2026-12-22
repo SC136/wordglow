@@ -67,10 +67,33 @@ static class SelfTest
 
         Check(Settings.Read("""{"Style":"Neon","Top":true}""") is { Style: "Neon", Place: Place.Top, Top: null } && Settings.Read("""{"Top":false}""").Place == Place.Bottom, "keeps the position saved by version 1.0.0");
         Check(Settings.Read(System.Text.Json.JsonSerializer.Serialize(new Settings(Place: Place.Middle))).Place == Place.Middle, "remembers the middle position");
+        Check(Settings.Read("""{"Style":"Neon"}""") is { Wallpaper: false, Glow: false } && Settings.Read(System.Text.Json.JsonSerializer.Serialize(new Settings(Wallpaper: true, Glow: true))) is { Wallpaper: true, Glow: true }, "leaves the desktop alone until asked, and remembers when it was");
         var centred = Looks.Make("Flow");
         centred.Place = Place.Middle;
         var spot = Overlay.Spot(centred, 1, new System.Windows.Rect(0, 30, 1440, 822));
         Check(Math.Abs(spot.Top + spot.Height / 2 - 441) < 0.01, "the middle position is the middle of the screen, minus the taskbar");
+
+        bool inside = true;
+        var plain = Backdrop.Still(Palette.Neutral);
+        foreach (var (width, height) in new[] { (2880, 1800), (1366, 768), (3440, 1440), (5120, 1440), (1080, 1920) })
+        {
+            var pane = new Pane(plain, width, height, 1);
+            for (int rib = 0; rib < pane.Ribs; rib++)
+                for (double t = 0; t < 120; t += 0.7)
+                    inside &= new Rect(0, 0, 1, 1).Contains(pane.Slice(rib, t));
+        }
+        Check(inside, "the wallpaper's ribs never look past the picture, on wide, square and upright screens");
+
+        // A kick drum twice a second over a bass note, or the note alone.
+        static Sound Hear(double kick, double loudness, double seconds)
+        {
+            var sound = new Sound();
+            sound.Hear([.. Enumerable.Range(0, (int)(seconds * 48000)).Select(i => i / 48000.0).Select(t =>
+                (float)(loudness * (0.16 * Math.Sin(2 * Math.PI * 56 * t) + kick * Math.Exp(-(t % 0.5) / 0.1) * Math.Sin(2 * Math.PI * 60 * (t % 0.5)))))], 1, 48000);
+            return sound;
+        }
+        Check(new[] { 1, 0.05 }.All(loudness => Hear(0.6, loudness, 6.05) is var music && music.Beat(0) > 0.7 && music.Beat(0.1) < 0.2 && music.Beat(0.5) > 0.7), "the edge glow finds the beat, in loud music and in quiet");
+        Check(Hear(0, 1, 4).Beat(0) < 0.1 && new Sound().Beat(0) == 0, "a held note or silence is no beat");
 
         var demo = Lrc.Parse(Demo.Text, Demo.Length);
         Check(ReelStyle.Stack(demo[2].Words).SequenceEqual([(0, 1), (1, 2), (3, 1), (4, 2), (6, 1)]), "Reel gives each word a row, and little words share");

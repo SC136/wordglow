@@ -33,6 +33,13 @@ public sealed record Palette(Color Accent, Color Second, Color Text, Color Ink, 
         return Color.FromRgb((byte)Math.Round(a.R + (b.R - a.R) * t), (byte)Math.Round(a.G + (b.G - a.G) * t), (byte)Math.Round(a.B + (b.B - a.B) * t));
     }
 
+    /// <summary>A colour as it would be if it gave light, and how vivid it is, 0 to 1. Greys turn silver.</summary>
+    public static (Color Light, double Vivid) Shine(Color c)
+    {
+        var (h, s, _) = ToHsl(c.R, c.G, c.B);
+        return (Hsl(h, Math.Min(1, s * 1.3), 0.6 + 0.25 * Math.Max(0, 1 - s / 0.35)), s);
+    }
+
     /// <summary>Colours from an album cover in any image format Windows can read.</summary>
     public static Palette FromArt(byte[] image)
     {

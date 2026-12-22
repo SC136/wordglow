@@ -9,7 +9,9 @@ WordGlow follows the song playing in Spotify, Apple Music, a browser or any othe
 - **Nine styles:** Flow, Elastic, Ransom, Neon, LED, Editorial, Vinyl, Reel and Night Sky. Reel adds a little picture to words like *rain*, *fire* and *home*. Night Sky draws each line as a constellation.
 - **On your desktop too:** the lyrics float above your other windows, and clicks pass straight through them.
 - **Colours from the album cover**, or from the style you pick.
-- **Tune:** change the size, typeface, colours, position and timing.
+- **Cover wallpaper:** while a song plays, its album cover can fill your desktop, seen through ribbed glass. Your own wallpaper comes back when the music stops.
+- **Edge glow:** light in the cover's colours can run round your screens and swell with the bass.
+- **Tune:** change the size, typeface, colours, position and timing, and switch on the wallpaper and the glow.
 
 ## Get it
 
@@ -34,8 +36,10 @@ Closing the window leaves WordGlow in the tray, by the clock. To quit, right-cli
 - Lyrics come from [LRCLIB](https://lrclib.net), a free community database. To find them, WordGlow sends it the title, artist, album and length of whatever is playing, videos included.
 - Most lyrics there only have a time for each line. WordGlow estimates the words in between, so a word can light up a little early or late.
 - Editorial, Neon, Ransom and Vinyl look best with the fonts that come with Microsoft Office. Without them they use ones that come with Windows.
+- The edge glow finds the beat in the sound your PC plays. It doesn't use the microphone, and it doesn't save or send anything it hears. It goes out while a game or film fills the screen.
+- The lyrics show on your main screen. The wallpaper and the glow show on all of them.
 - With its window open, it uses about 500 to 800 MB of memory.
-- So far it has only been tested on Windows 11 with one screen.
+- So far it has only been tested on Windows 11.
 
 ## Licence
 

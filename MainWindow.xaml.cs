@@ -35,7 +35,7 @@ public partial class MainWindow : Window
     string _titled = "";
     double _titledAt, _sinceMoved, _shown = 1;
     (string, string, string, Palette?)? _staged;   // the look on stage: style, font, colours, cover
-    (string, string, string, Palette?, double, Place)? _miniatured;
+    (string, string, string, Palette?, double, Place, bool, bool)? _miniatured;
     Point _mouse;
     TimeSpan _lastFrame;
 
@@ -59,6 +59,10 @@ public partial class MainWindow : Window
         AtTop.Checked += (_, _) => _app.Change(_app.Settings with { Place = Place.Top });
         AtMiddle.Checked += (_, _) => _app.Change(_app.Settings with { Place = Place.Middle });
         AtBottom.Checked += (_, _) => _app.Change(_app.Settings with { Place = Place.Bottom });
+        CoverPaper.Checked += (_, _) => _app.Change(_app.Settings with { Wallpaper = true });
+        CoverPaper.Unchecked += (_, _) => _app.Change(_app.Settings with { Wallpaper = false });
+        EdgeGlow.Checked += (_, _) => _app.Change(_app.Settings with { Glow = true });
+        EdgeGlow.Unchecked += (_, _) => _app.Change(_app.Settings with { Glow = false });
         TextSize.Value = app.Settings.Size;
         TextSize.ValueChanged += (_, e) => _app.Change(_app.Settings with { Size = Math.Round(e.NewValue, 2) });
         Sooner.Click += (_, _) => _app.Nudge(0.25);
@@ -136,6 +140,8 @@ public partial class MainWindow : Window
         ShowLyrics.IsChecked = _app.Enabled;
         TextSize.Value = settings.Size;
         (settings.Place switch { Place.Top => AtTop, Place.Middle => AtMiddle, _ => AtBottom }).IsChecked = true;
+        CoverPaper.IsChecked = settings.Wallpaper;
+        EdgeGlow.IsChecked = settings.Glow;
         foreach (var (name, tile) in _tiles) tile.Button.IsChecked = name == settings.Style;
         foreach (RadioButton face in Faces.Children) face.IsChecked = (string)face.DataContext == settings.Font;
         foreach (RadioButton swatch in Swatches.Children) swatch.IsChecked = (string)swatch.DataContext == settings.Colours;
@@ -181,9 +187,10 @@ public partial class MainWindow : Window
     void Mirror()
     {
         var settings = _app.Settings;
-        if (Tune.IsChecked != true || _miniatured == (settings.Style, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Place)) return;
-        _miniatured = (settings.Style, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Place);
-        _miniature.Play(_app.Configure(Looks.Make(settings.Style)), settings.Size);
+        var now = (settings.Style, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Place, settings.Wallpaper, settings.Glow);
+        if (Tune.IsChecked != true || _miniatured == now) return;
+        _miniatured = now;
+        _miniature.Play(_app.Configure(Looks.Make(settings.Style)), settings.Size, settings.Wallpaper ? _app.Glazed : null, settings.Glow ? _app.Beat : null);
     }
 
     void Slide(bool open)
