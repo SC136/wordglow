@@ -230,7 +230,7 @@ public partial class MainWindow : Window
             if (_lines is not null) { Restage(); _miniatured = null; Mirror(); }
             _lines = lines;
         }
-        _stage.Step(lines, t, dt);
+        _stage.Step(_app.Above ? null : lines, t, dt);
         if (Panel.Visibility == Visibility.Visible) _miniature.Step(lines, t, dt);
         foreach (var tile in _tiles.Values) Preview(tile, dt);
 
@@ -241,6 +241,20 @@ public partial class MainWindow : Window
         if (shown == _shown) return;
         Controls.Opacity = _shown = shown;
         Cursor = shown == 0 ? Cursors.None : null;
+    }
+
+    /// <summary>Whether the lyrics here can be read: no other window covers more than a quarter of where they go.</summary>
+    internal bool InSight()
+    {
+        nint window = new WindowInteropHelper(this).Handle;
+        return Clear(new Size(Whole.ActualWidth, Whole.ActualHeight - Dock.ActualHeight - Dock.Margin.Bottom), at => Wallpaper.At(Whole.PointToScreen(at)) == window);
+    }
+
+    /// <summary>Whether at least three quarters of an area are seen, going by a few points.</summary>
+    internal static bool Clear(Size area, Func<Point, bool> seen)
+    {
+        const int Across = 8, Down = 4;
+        return Enumerable.Range(0, Across * Down).Count(i => seen(new Point(area.Width * (i % Across + 0.5) / Across, area.Height * (i / Across + 0.5) / Down))) >= Across * Down * 3 / 4;
     }
 
     /// <summary>What the stage plays: the song's lyrics; its title until they start, or when it has none; made-up lines when nothing is playing.</summary>

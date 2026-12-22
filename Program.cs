@@ -98,7 +98,7 @@ sealed class Controller
     NowPlaying? _playing;
     string _key = "";
     IReadOnlyList<Line>? _lines;
-    bool _polling;
+    bool _polling, _inSight;
     DateTime? _pausedSince;
     DateTime _heard;   // when a song was last playing
     string _artKey = "";   // the song whose cover is here, or is known to be missing
@@ -149,7 +149,7 @@ sealed class Controller
         _overlay.SetLines(_lines);
         // The overlay stops drawing once its words fade out; this wakes it for the next line or song.
         var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(400) };   // any lower, and it waits while the window makes its tiles
-        timer.Tick += (_, _) => { if (_demo) _overlay.Wake(); else _ = Poll(); Decorate(); };
+        timer.Tick += (_, _) => { _inSight = _window?.InSight() == true; if (_demo) _overlay.Wake(); else _ = Poll(); Decorate(); };
         timer.Start();
     }
 
@@ -176,15 +176,20 @@ sealed class Controller
         return Position;
     }
 
-    /// <summary>Whether the app window is in use and in the way: then the lyrics show there, and not a second time across its controls.</summary>
-    bool Covered()
+    /// <summary>Whether the lyrics can be read in the app window, where the desktop ones would lie on top of them. Then they show only there.</summary>
+    bool Covered() => Overlaps() && (_window!.IsActive || _inSight);
+
+    /// <summary>Whether the desktop lyrics show across an app window that is partly behind others. Its own would stick out beside them.</summary>
+    internal bool Above => Overlaps() && !double.IsNaN(SongTime());
+
+    bool Overlaps()
     {
         static Rect Bounds(Window window)
         {
             GetWindowRect(new WindowInteropHelper(window).Handle, out var r);
             return new Rect(r.Left, r.Top, Math.Max(0, r.Right - r.Left), Math.Max(0, r.Bottom - r.Top));
         }
-        return _window is { IsActive: true } window && window.WindowState != WindowState.Minimized && Bounds(window).IntersectsWith(Bounds(_overlay));
+        return _window is { } window && window.WindowState != WindowState.Minimized && Bounds(window).IntersectsWith(Bounds(_overlay));
     }
 
     [StructLayout(LayoutKind.Sequential)] struct Box { public int Left, Top, Right, Bottom; }

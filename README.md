@@ -37,7 +37,8 @@ Closing the window leaves WordGlow in the tray, by the clock. To quit, right-cli
 - Most lyrics there only have a time for each line. WordGlow estimates the words in between, so a word can light up a little early or late.
 - Editorial, Neon, Ransom and Vinyl look best with the fonts that come with Microsoft Office. Without them they use ones that come with Windows.
 - The edge glow finds the beat in the sound your PC plays. It doesn't use the microphone, and it doesn't save or send anything it hears. It goes out while a game or film fills the screen.
-- The lyrics show on your main screen. The wallpaper and the glow show on all of them.
+- The lyrics show on your main screen. While you can read them in the WordGlow window there, they show only in it.
+- The wallpaper and the glow show on all your screens.
 - With its window open, it uses about 500 to 800 MB of memory.
 - So far it has only been tested on Windows 11.
 

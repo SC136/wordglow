@@ -39,8 +39,8 @@ sealed class Stage : Grid
         _looks.Children.Add(look.Root);
     }
 
-    /// <summary>Draws one frame at song time t.</summary>
-    public void Step(IReadOnlyList<Line> lines, double t, double dt)
+    /// <summary>Draws one frame at song time t. Without lines, the words fade out and only the colours move.</summary>
+    public void Step(IReadOnlyList<Line>? lines, double t, double dt)
     {
         if (Look is null) return;
         _age += dt;

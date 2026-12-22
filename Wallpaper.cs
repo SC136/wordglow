@@ -212,12 +212,14 @@ sealed class Wallpaper
         foreach (var screen in System.Windows.Forms.Screen.AllScreens)
             for (int i = 0; i < Across * Down; i++)
             {
-                var spot = new Spot { X = screen.Bounds.X + screen.Bounds.Width * (2 * (i % Across) + 1) / (2 * Across), Y = screen.Bounds.Y + screen.Bounds.Height * (2 * (i / Across) + 1) / (2 * Down) };
-                GetClassName(GetAncestor(WindowFromPoint(spot), 2), kind, kind.Capacity);   // GA_ROOT
+                GetClassName(At(new Point(screen.Bounds.X + screen.Bounds.Width * (i % Across + 0.5) / Across, screen.Bounds.Y + screen.Bounds.Height * (i / Across + 0.5) / Down)), kind, kind.Capacity);
                 if (kind.ToString() is "Progman" or "WorkerW") return true;
             }
         return false;
     }
+
+    /// <summary>The window in sight at a point of the screen, in pixels. Those that let clicks through, like our own lyrics and glow, don't count.</summary>
+    internal static nint At(Point point) => GetAncestor(WindowFromPoint(new Spot { X = (int)point.X, Y = (int)point.Y }), 2);   // GA_ROOT
 
     /// <summary>Explorer's window behind the desktop icons, and the one with the icons if that is in there too.</summary>
     static (nint Layer, nint Icons) Layer()

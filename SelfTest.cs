@@ -58,6 +58,10 @@ static class SelfTest
         Check(Lrc.Pick(song, 12) is null, "hides during a long break");
         Check(ReferenceEquals(Lrc.Pick(song, 18), song[1]), "shows the next line just before it starts");
 
+        var stage = new Size(1200, 540);
+        Check(MainWindow.Clear(stage, _ => true) && MainWindow.Clear(stage, p => p.X > 360 || p.Y > 162) && !MainWindow.Clear(stage, p => p.X > 600),
+            "lyrics in the app window can be read with a corner of it covered, but not with half of it");
+
         var red = Palette.FromPixels(Image((700, 128, 128, 128), (300, 220, 40, 40)), 40);
         Check(red.Accent.R > red.Accent.G + 60 && red.Accent.R > red.Accent.B + 60, "a grey cover with a red patch gets red highlights");
         var blue = Palette.FromPixels(Image((600, 15, 15, 25), (400, 40, 90, 230)), 40);
