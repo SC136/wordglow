@@ -11,9 +11,15 @@ WordGlow follows the song playing in Spotify, Apple Music, a browser or any othe
 - **Colours from the album cover**, or from the style you pick.
 - **Tune:** change the size, typeface, colours, position and timing.
 
-## Run it
+## Get it
 
-You need Windows 10 version 2004 or later, and the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0).
+Download the zip from the [latest release](https://github.com/SC136/wordglow/releases/latest), unpack it and open `WordGlow.exe`. It needs 64-bit Windows 10 version 2004 or later, and nothing else installed.
+
+The app isn't code-signed, so Windows may warn you the first time. To go on, choose **More info**, then **Run anyway**.
+
+## Build it yourself
+
+You need the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0).
 
 ```
 git clone https://github.com/SC136/wordglow
