@@ -42,7 +42,7 @@ public sealed class VinylStyle : LyricStyle
     /// <summary>+1 when the record rises from the bottom, −1 when it hangs from the top of the screen.</summary>
     double Up => Place == Place.Top ? -1 : 1;
 
-    Point Centre => new(Room.Width / 2, Place == Place.Top ? 118 - Radius : Place == Place.Middle ? Room.Height * 0.5 + Radius : Room.Height - 118 + Radius);
+    Point Centre => new(Room.Width / 2, Place == Place.Top ? 118 - Radius : Place == Place.Stage ? Room.Height * 0.5 + Radius : Room.Height - 118 + Radius);
 
     public override void Reset()
     {
@@ -144,7 +144,7 @@ public sealed class VinylStyle : LyricStyle
             var cell = new Cell
             {
                 Word = word,
-                Dim = Cached(Bend(shape => Fill(shape, Palette.Fade(Colours.Text, Place == Place.Middle ? 0.42 : 0.55)))),
+                Dim = Cached(Bend(shape => Fill(shape, Palette.Fade(Colours.Text, Place == Place.Stage ? 0.42 : 0.55)))),
                 Lit = Cached(Bend(shape => Fill(shape, Colours.Text))),
                 Shine = Cached(new Canvas { Children = { shine } }, 0.4),
                 Hot = Cached(Bend(shape => Fill(shape, Colours.Accent))),
@@ -167,6 +167,8 @@ public sealed class VinylStyle : LyricStyle
     void Press()
     {
         _built = true;
+        // In the middle of the screen there is no edge to hide the rest of the record, so it fades out.
+        Root.OpacityMask = Place == Place.Middle ? new LinearGradientBrush(Colors.Black, Colors.Transparent, new Point(0, Root.Height * 0.62), new Point(0, Root.Height)) { MappingMode = BrushMappingMode.Absolute } : null;
         double scale = Math.Min(1.6, RenderScale * Zoom), wide = Math.Min(2 * Radius, Root.Width / Zoom + 40), tall = Math.Min(2 * Radius, Root.Height / Zoom);
         var disc = new Image { Source = Groove(Colours, wide, tall, scale), Width = wide, Height = tall, RenderTransformOrigin = new Point(0.5, Radius / tall), RenderTransform = _sheen };
         RenderOptions.SetBitmapScalingMode(disc, BitmapScalingMode.HighQuality);

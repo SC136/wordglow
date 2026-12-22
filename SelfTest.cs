@@ -65,7 +65,42 @@ static class SelfTest
         Check(Palette.FromPixels(Image((1000, 90, 90, 90)), 40) == Palette.Neutral, "a black-and-white cover gets neutral colours");
         Check(Palette.Hsl(0, 1, 0.5) == Colors.Red && Palette.Hsl(240, 1, 0.5) == Colors.Blue, "turns hue into colour");
 
+        Check(Settings.Read("""{"Style":"Neon","Top":true}""") is { Style: "Neon", Place: Place.Top, Top: null } && Settings.Read("""{"Top":false}""").Place == Place.Bottom, "keeps the position saved by version 1.0.0");
+        Check(Settings.Read(System.Text.Json.JsonSerializer.Serialize(new Settings(Place: Place.Middle))).Place == Place.Middle, "remembers the middle position");
+        var centred = Looks.Make("Flow");
+        centred.Place = Place.Middle;
+        var spot = Overlay.Spot(centred, 1, new System.Windows.Rect(0, 30, 1440, 822));
+        Check(Math.Abs(spot.Top + spot.Height / 2 - 441) < 0.01, "the middle position is the middle of the screen, minus the taskbar");
+
         var demo = Lrc.Parse(Demo.Text, Demo.Length);
+        Check(ReelStyle.Stack(demo[2].Words).SequenceEqual([(0, 1), (1, 2), (3, 1), (4, 2), (6, 1)]), "Reel gives each word a row, and little words share");
+        var rap = Enumerable.Range(0, 12).Select(i => new Word("quick", i * 0.12, i * 0.12 + 0.12, false)).ToList();
+        Check(ReelStyle.Stack(rap).SequenceEqual(Enumerable.Range(0, 6).Select(i => (i * 2, 2))), "Reel puts words sung too fast to follow together");
+        var apart = Lrc.Parse("[00:01.00]First light\n[00:20.00]Second song\n[00:24.00]");
+        var reel = Looks.Make("Reel");
+        reel.Fit(reel.Design);
+        for (double t = 0; t < 19; t += 1 / 30.0)
+            if (Lrc.PickIndex(apart, t) is int i and >= 0) reel.Render(apart, i, t, 1 / 30.0);
+        var sight = Shots.Render(reel.Root, 0.25);
+        var seen = new byte[sight.PixelWidth * sight.PixelHeight * 4];
+        sight.CopyPixels(seen, sight.PixelWidth * 4, 0);
+        Check(seen.All(b => b == 0), "Reel doesn't bring the last line back after a long break");
+        var long12 = Lrc.Parse("[00:01.00]One two three four, five six seven eight nine ten eleven twelve\n[00:09.00]")[0].Words;
+        Check(NightSkyStyle.Split(long12).SequenceEqual([(0, 4), (4, 4), (8, 4)]) && NightSkyStyle.Split([.. long12.Take(7)]).SequenceEqual([(0, 7)]), "Night Sky splits a long line into constellations, where it pauses if it can");
+        var dice = new Random(3);
+        var field = new Rect(50, 19, 800, 302);
+        int clashes = 0;
+        for (int n = 1; n <= 7; n++)
+            for (int i = 0; i < 20; i++)
+            {
+                Rect[] inks = [.. Enumerable.Range(0, n).Select(_ => 40 + 200 * dice.NextDouble()).Select(wide => new Rect(-wide / 2, -36, wide, 46))];
+                var stars = NightSkyStyle.Arrange(inks, field, 48, i % 2 == 1, Rect.Empty, new Random(i));
+                Rect[] sung = [.. stars.Select((star, k) => NightSkyStyle.Box(star.At, star.Side, inks[k], 48, 1))];
+                for (int a = 0; a < n; a++)
+                    if (!Rect.Inflate(field, 1, 10).Contains(NightSkyStyle.Box(stars[a].At, stars[a].Side, inks[a], 48, 0)) || sung.Where((box, b) => b != a && box.IntersectsWith(sung[a])).Any()) clashes++;
+            }
+        Check(clashes == 0, $"Night Sky keeps its words on screen and off each other{(clashes > 0 ? $" ({clashes} of 560 don't)" : "")}");
+        Check(Pictures.Of.Keys.All(word => Pictures.Draw(word, 100) is not null), "every word in the picture list has a picture on this PC");
         foreach (var name in Looks.Names)
         {
             var look = Looks.Make(name);
@@ -73,7 +108,7 @@ static class SelfTest
             try
             {
                 // The whole demo, then seeks back and forth. Then the same style again elsewhere, as when the song, size or colours change.
-                foreach (var place in new[] { Place.Bottom, Place.Top, Place.Middle })
+                foreach (var place in Enum.GetValues<Place>())
                 {
                     look.Place = place;
                     look.Fit(look.Design);

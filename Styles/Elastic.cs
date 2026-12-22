@@ -72,8 +72,8 @@ public sealed class ElasticStyle : LyricStyle
     /// <summary>The rectangle the type fills.</summary>
     Rect Block()
     {
-        double width = Math.Min(Room.Width - 24, Design.Width * 1.16), height = Place == Place.Middle ? Math.Min(Room.Height - 8, Design.Height) : Design.Height - 30;
-        double y = Place == Place.Middle ? (Room.Height - height) / 2 : Place == Place.Top ? 12 : Room.Height - height - 18;
+        double width = Math.Min(Room.Width - 24, Design.Width * 1.16), height = Place == Place.Stage ? Math.Min(Room.Height - 8, Design.Height) : Design.Height - 30;
+        double y = Place == Place.Top ? 12 : Place == Place.Bottom ? Room.Height - height - 18 : (Room.Height - height) / 2;
         return new Rect((Room.Width - width) / 2, y, width, height);
     }
 
@@ -97,7 +97,7 @@ public sealed class ElasticStyle : LyricStyle
             }
             y += tall + Gap * Math.Min(1, weight);
         }
-        if (Place != Place.Middle)
+        if (Place != Place.Stage)
         {
             // On the desktop the block is cut out like a sticker, so it reads over anything.
             var border = new Pen(Solid(Colours.Ink), 13) { LineJoin = PenLineJoin.Round };

@@ -101,7 +101,7 @@ public sealed class NeonStyle : LyricStyle
             if ((rows.Count * row > Room.Height - 40 || widths.Max() > Room.Width - 60) && size > 24) continue;
 
             double height = rows.Count * row;
-            double top = Place == Place.Middle ? (Room.Height - height) / 2 : Place == Place.Top ? 22 : Room.Height - height - 22;
+            double top = Place == Place.Top ? 22 : Place == Place.Bottom ? Room.Height - height - 22 : (Room.Height - height) / 2;
             double widest = 0;
             for (int r = 0; r < rows.Count; r++)
             {
@@ -121,7 +121,7 @@ public sealed class NeonStyle : LyricStyle
             var glow = Colours.Accent;
             var wall = new Ellipse
             {
-                Width = Place == Place.Middle ? widest + 420 : Room.Width, Height = Place == Place.Middle ? height + 300 : Room.Height, Opacity = Place == Place.Middle ? 0.5 : 0.24,
+                Width = Place == Place.Stage ? widest + 420 : Room.Width, Height = Place == Place.Stage ? height + 300 : Room.Height, Opacity = Place == Place.Stage ? 0.5 : 0.24,
                 Fill = new RadialGradientBrush([new GradientStop(Palette.Fade(glow, 0.75), 0), new GradientStop(Palette.Fade(glow, 0.22), 0.5), new GradientStop(Palette.Fade(glow, 0), 1)]),
             };
             Canvas.SetLeft(wall, (Room.Width - wall.Width) / 2);

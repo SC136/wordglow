@@ -214,15 +214,15 @@
 
         <Style x:Key="Swatch" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Width" Value="34"/>
-            <Setter Property="Height" Value="34"/>
+            <Setter Property="Width" Value="29"/>
+            <Setter Property="Height" Value="29"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
                         <Grid Background="Transparent">
                             <Ellipse x:Name="Ring" Stroke="White" StrokeThickness="2" Opacity="0"/>
-                            <Ellipse x:Name="Spot" Margin="5" Fill="{TemplateBinding Background}" Stroke="#30FFFFFF" StrokeThickness="1"/>
+                            <Ellipse x:Name="Spot" Margin="4" Fill="{TemplateBinding Background}" Stroke="#30FFFFFF" StrokeThickness="1"/>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
                         <ControlTemplate.Triggers>
@@ -405,7 +405,7 @@
 
             <StackPanel x:Name="Dock" Grid.Row="2" Margin="0,0,0,24">
                 <Viewbox Margin="22,0" MaxWidth="1500">
-                    <UniformGrid x:Name="Tiles" Columns="7" Width="1136" Height="98" KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="Style"/>
+                    <UniformGrid x:Name="Tiles" Columns="9" Width="1460" Height="98" KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="Style"/>
                 </Viewbox>
                 <Grid Margin="28,20,28,0" Height="48">
                     <Grid.ColumnDefinitions>
@@ -445,6 +445,7 @@
                             <Border HorizontalAlignment="Right" CornerRadius="10" Background="{StaticResource Glass}">
                                 <StackPanel Orientation="Horizontal">
                                     <RadioButton x:Name="AtTop" GroupName="edge" Style="{StaticResource Segment}" Content="Top" AutomationProperties.Name="Lyrics at the top of the screen"/>
+                                    <RadioButton x:Name="AtMiddle" GroupName="edge" Style="{StaticResource Segment}" Content="Middle" AutomationProperties.Name="Lyrics in the middle of the screen"/>
                                     <RadioButton x:Name="AtBottom" GroupName="edge" Style="{StaticResource Segment}" Content="Bottom" AutomationProperties.Name="Lyrics at the bottom of the screen"/>
                                 </StackPanel>
                             </Border>

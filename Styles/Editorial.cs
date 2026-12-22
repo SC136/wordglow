@@ -89,7 +89,7 @@ public sealed class EditorialStyle : LyricStyle
             if ((rows.Count * row > Room.Height - 20 || widths.Max() > Room.Width - 50) && size > 26) continue;
 
             double height = rows.Count * row;
-            double top = Place == Place.Middle ? (Room.Height - height) / 2 : Place == Place.Top ? 10 : Room.Height - height - 14;
+            double top = Place == Place.Top ? 10 : Place == Place.Bottom ? Room.Height - height - 14 : (Room.Height - height) / 2;
             for (int r = 0; r < rows.Count; r++)
             {
                 var across = Across(words, widths, rows[r], gap);

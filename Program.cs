@@ -4,6 +4,7 @@ using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
@@ -24,7 +25,7 @@ static class Program
     static int Main(string[] args)
     {
         // Developer checks: --selftest, --probe, --lookup "Artist" "Title" [Album] [seconds],
-        // --snapshot out.png [song time] [style] [--top] [--stage], --record folder [style] [from] [to] [every] [--stage] (frames for a preview video), --palette cover.jpg
+        // --snapshot out.png [song time] [style] [--top | --middle] [--stage], --record folder [style] [from] [to] [every] [--stage] (frames for a preview video), --palette cover.jpg
         if (args.Contains("--selftest")) return SelfTest.Run();
         if (args.Contains("--probe")) return Cli.Probe().GetAwaiter().GetResult();
         if (args is ["--lookup", var artist, var title, ..])
@@ -33,6 +34,7 @@ static class Program
         {
             var look = Looks.Make(args.ElementAtOrDefault(3) ?? "");
             if (args.Contains("--top")) look.Place = Place.Top;
+            if (args.Contains("--middle")) look.Place = Place.Middle;
             Shots.Snapshot(png, look, Lrc.Parse(Demo.Text, Demo.Length), Number(args.ElementAtOrDefault(2), 2.5), 1, args.Contains("--stage"));
             return 0;
         }
@@ -266,7 +268,7 @@ sealed class Controller
     {
         look.Colours = _settings.Colours.Length > 0 ? Looks.Make(_settings.Colours).Own : Cover ?? look.Own;
         look.Face = Looks.Faces.Contains(_settings.Font) ? _settings.Font : "";
-        look.Place = _settings.Top ? Place.Top : Place.Bottom;
+        look.Place = _settings.Place;
         return look;
     }
 
@@ -321,22 +323,31 @@ sealed class Controller
 /// The user's choices, kept between runs in %LOCALAPPDATA%\WordGlow\settings.json. An empty Font means the style's own;
 /// empty Colours mean the album cover's, and otherwise it is the style whose colours to use.
 /// </summary>
-sealed record Settings(string Style = "Flow", string Font = "", double Size = 1, bool Top = false, string Colours = "")
+sealed record Settings(string Style = "Flow", string Font = "", double Size = 1, [property: JsonConverter(typeof(JsonStringEnumConverter))] Place Place = Place.Bottom, string Colours = "")
 {
+    /// <summary>How version 1.0.0 saved the position. Read, but no longer written.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Top { get; init; }
+
     static readonly string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WordGlow" + Program.Profile, "settings.json");
 
     public static Settings Load()
     {
         try
         {
-            var saved = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new();
-            // An older version's styles and fonts may be gone.
-            return saved with { Style = Looks.Names.Contains(saved.Style) ? saved.Style : Looks.Names[0], Font = Looks.Faces.Contains(saved.Font) ? saved.Font : "", Size = Math.Clamp(saved.Size, 0.6, 1.6) };
+            return Read(File.ReadAllText(FilePath));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             return new();   // first run, or a damaged file: defaults
         }
+    }
+
+    internal static Settings Read(string json)
+    {
+        var saved = JsonSerializer.Deserialize<Settings>(json) ?? new();
+        if (saved.Top is bool top) saved = saved with { Place = top ? Place.Top : Place.Bottom, Top = null };
+        // An older version's styles and fonts may be gone.
+        return saved with { Style = Looks.Names.Contains(saved.Style) ? saved.Style : Looks.Names[0], Font = Looks.Faces.Contains(saved.Font) ? saved.Font : "", Size = Math.Clamp(saved.Size, 0.6, 1.6) };
     }
 
     public void Save()

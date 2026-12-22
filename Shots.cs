@@ -41,7 +41,7 @@ static class Shots
         backdrop = null;
         if (stage)
         {
-            look.Place = Place.Middle;
+            look.Place = Place.Stage;
             look.RenderScale = 1.25;
             look.Fit(new Size(1180, 760), new Thickness(30, 60, 30, 210));
             backdrop = new Backdrop(1.25);

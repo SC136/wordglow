@@ -35,7 +35,7 @@ public partial class MainWindow : Window
     string _titled = "";
     double _titledAt, _sinceMoved, _shown = 1;
     (string, string, string, Palette?)? _staged;   // the look on stage: style, font, colours, cover
-    (string, string, string, Palette?, double, bool)? _miniatured;
+    (string, string, string, Palette?, double, Place)? _miniatured;
     Point _mouse;
     TimeSpan _lastFrame;
 
@@ -56,8 +56,9 @@ public partial class MainWindow : Window
         // Refresh sets the values already chosen, and the controller ignores those.
         ShowLyrics.Checked += (_, _) => _app.SetEnabled(true);
         ShowLyrics.Unchecked += (_, _) => _app.SetEnabled(false);
-        AtTop.Checked += (_, _) => _app.Change(_app.Settings with { Top = true });
-        AtBottom.Checked += (_, _) => _app.Change(_app.Settings with { Top = false });
+        AtTop.Checked += (_, _) => _app.Change(_app.Settings with { Place = Place.Top });
+        AtMiddle.Checked += (_, _) => _app.Change(_app.Settings with { Place = Place.Middle });
+        AtBottom.Checked += (_, _) => _app.Change(_app.Settings with { Place = Place.Bottom });
         TextSize.Value = app.Settings.Size;
         TextSize.ValueChanged += (_, e) => _app.Change(_app.Settings with { Size = Math.Round(e.NewValue, 2) });
         Sooner.Click += (_, _) => _app.Nudge(0.25);
@@ -134,7 +135,7 @@ public partial class MainWindow : Window
         var settings = _app.Settings;
         ShowLyrics.IsChecked = _app.Enabled;
         TextSize.Value = settings.Size;
-        (settings.Top ? AtTop : AtBottom).IsChecked = true;
+        (settings.Place switch { Place.Top => AtTop, Place.Middle => AtMiddle, _ => AtBottom }).IsChecked = true;
         foreach (var (name, tile) in _tiles) tile.Button.IsChecked = name == settings.Style;
         foreach (RadioButton face in Faces.Children) face.IsChecked = (string)face.DataContext == settings.Font;
         foreach (RadioButton swatch in Swatches.Children) swatch.IsChecked = (string)swatch.DataContext == settings.Colours;
@@ -168,7 +169,7 @@ public partial class MainWindow : Window
         if (!IsLoaded) return;
         _staged = Looking();
         var look = _app.Configure(Looks.Make(_app.Settings.Style));
-        look.Place = Place.Middle;
+        look.Place = Place.Stage;
         look.RenderScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         double right = Tune.IsChecked == true ? Panel.Width + Panel.Margin.Right + 24 : 28;
         look.Fit(Whole.RenderSize, new Thickness(28, 60, right, Dock.ActualHeight + Dock.Margin.Bottom + 30));
@@ -180,8 +181,8 @@ public partial class MainWindow : Window
     void Mirror()
     {
         var settings = _app.Settings;
-        if (Tune.IsChecked != true || _miniatured == (settings.Style, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Top)) return;
-        _miniatured = (settings.Style, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Top);
+        if (Tune.IsChecked != true || _miniatured == (settings.Style, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Place)) return;
+        _miniatured = (settings.Style, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Place);
         _miniature.Play(_app.Configure(Looks.Make(settings.Style)), settings.Size);
     }
 
@@ -266,13 +267,13 @@ public partial class MainWindow : Window
     Tile MakeTile(string name, double pixels)
     {
         var look = Looks.Make(name);
-        look.Place = Place.Middle;
+        look.Place = Place.Stage;
         look.RenderScale = pixels * 1.25;   // the strip grows a little with the window
         look.Fit(new Size(TileWidth, TileHeight), new Thickness(10, 8, 10, 8), look.Cameo);
         var stage = new Stage(pixels) { Width = TileWidth, Height = TileHeight, Clip = new RectangleGeometry(new Rect(0, 0, TileWidth, TileHeight), 13, 13), CacheMode = new BitmapCache(pixels * 1.25) };
         stage.Play(look);
         var line = Lrc.Parse($"[00:00.20]{name}\n[00:09.00]");
-        double pose = line[0].Words[0].Start + (line[0].Words[0].End - line[0].Words[0].Start) * 0.72;
+        double pose = line[0].Words[^1].Start + (line[0].Words[^1].End - line[0].Words[^1].Start) * 0.72;
         var button = new RadioButton { GroupName = "style", Style = (Style)FindResource("Tile"), Content = stage, IsChecked = name == _app.Settings.Style, Tag = "20" };
         AutomationProperties.SetName(button, name);
         button.Checked += (_, _) => _app.Change(_app.Settings with { Style = name });

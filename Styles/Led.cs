@@ -95,7 +95,7 @@ public sealed class LedStyle : LyricStyle
         }).ToArray();
 
         // Tens of thousands of lamps, 60 times a second: whatever a row, column or ripple shares is worked out once.
-        bool wall = Place == Place.Middle;
+        bool wall = Place == Place.Stage;
         var rings = _ripples.Select(ripple =>
         {
             double radius = ripple.Age * 74, near = Math.Max(0, radius - 9), far = radius + 9;
@@ -159,7 +159,7 @@ public sealed class LedStyle : LyricStyle
     /// <summary>Builds the board: lamps behind a black mask of round holes, with the glow in front. In the app window it covers the whole wall.</summary>
     void Mount()
     {
-        bool wall = Place == Place.Middle;
+        bool wall = Place == Place.Stage;
         double lamp = Math.Max(2, Math.Round(Pitch * Zoom * RenderScale)) / RenderScale;   // whole screen pixels, or the dots come out uneven
         double margin = wall ? 0 : 10 * Zoom, wide = Root.Width - 2 * margin, tall = Root.Height - 2 * margin;
         _columns = (int)(wall ? Math.Ceiling(wide / lamp) : wide / lamp);

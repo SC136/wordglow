@@ -75,7 +75,7 @@ public sealed class Overlay : Window
     {
         scale = Math.Min(scale, Math.Min(area.Width / look.Design.Width, area.Height * 0.6 / look.Design.Height));   // big text on a small screen still fits
         var size = new Size(look.Design.Width * scale, look.Design.Height * scale);
-        return new Rect(new Point(area.Left + (area.Width - size.Width) / 2, look.Place == Place.Top ? area.Top : area.Bottom - size.Height), size);
+        return new Rect(new Point(area.Left + (area.Width - size.Width) / 2, look.Place == Place.Top ? area.Top : look.Place == Place.Middle ? area.Top + (area.Height - size.Height) / 2 : area.Bottom - size.Height), size);
     }
 
     public void SetLines(IReadOnlyList<Line>? lines)

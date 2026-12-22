@@ -37,7 +37,7 @@ public sealed class FlowStyle : LyricStyle
     IReadOnlyList<Line>? _lines;
     int _at = -1;
 
-    bool Stage => Place == Place.Middle;
+    bool Stage => Place == Place.Stage;
     double Size => Stage ? 84 : 47;   // big type fills the app window; the desktop gets one tidy line
     double RowHeight => Size * 1.16;
     double Between => Size * 0.2;
@@ -66,8 +66,10 @@ public sealed class FlowStyle : LyricStyle
         // Where each line should be: the current one, then its neighbours above and below.
         double height = Find(index).Height;
         int next = Lrc.NextSungIndex(lines, index + 1);
+        double below = Stage ? 0 : (next < 0 ? RowHeight : Find(next).Height) * Away + Between;
         double middle = Stage ? Room.Height * 0.4 : Place == Place.Top ? 14 + height / 2
-            : Room.Height - 14 - (next < 0 ? RowHeight : Find(next).Height) * Away - Between - height / 2;   // on the desktop the next line rests on the bottom edge
+            : Place == Place.Middle ? (Room.Height - below) / 2
+            : Room.Height - 14 - below - height / 2;   // at the bottom of the screen the next line rests on the edge
         _wanted[index] = (middle, 1, 1);
         double y = middle + height / 2;
         for (int i = index + 1, n = 0; n < (Stage ? 3 : 1) && i < lines.Count; i++)

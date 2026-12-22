@@ -2,11 +2,11 @@
 <h1 align="center">WordGlow</h1>
 <p align="center">Lyrics for your Windows desktop that light up word by word as they're sung.</p>
 
-<img src="preview/styles.webp" alt="The WordGlow window playing sample lyrics in the Elastic style, surrounded by the Flow, Ransom, Neon, LED, Editorial and Vinyl styles">
+<img src="preview/styles.webp" alt="The WordGlow window playing sample lyrics in the Elastic style, surrounded by the Flow, Ransom, Neon, Night Sky, LED, Editorial, Vinyl and Reel styles">
 
 WordGlow follows the song playing in Spotify, Apple Music, a browser or any other player that shows up in Windows' media controls. It needs no account or API key.
 
-- **Seven styles:** Flow, Elastic, Ransom, Neon, LED, Editorial and Vinyl.
+- **Nine styles:** Flow, Elastic, Ransom, Neon, LED, Editorial, Vinyl, Reel and Night Sky. Reel adds a little picture to words like *rain*, *fire* and *home*. Night Sky draws each line as a constellation.
 - **On your desktop too:** the lyrics float above your other windows, and clicks pass straight through them.
 - **Colours from the album cover**, or from the style you pick.
 - **Tune:** change the size, typeface, colours, position and timing.

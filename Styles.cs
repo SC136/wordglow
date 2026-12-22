@@ -7,8 +7,8 @@ using System.Windows.Shapes;
 
 namespace WordGlow;
 
-/// <summary>Where the lyrics sit: along an edge of the screen, or in the middle of the app window.</summary>
-public enum Place { Bottom, Top, Middle }
+/// <summary>Where the lyrics sit: on the desktop at the bottom, top or middle of the screen, or filling the app window (Stage).</summary>
+public enum Place { Bottom, Top, Middle, Stage }
 
 /// <summary>
 /// One way of putting lyrics on screen, with its own type, colours and motion. The overlay and the app window pick the line
@@ -94,7 +94,7 @@ public abstract class LyricStyle
     /// </summary>
     protected Path Halo(Geometry shape, double size)
     {
-        var black = Solid(Palette.Fade(Colors.Black, Place == Place.Middle ? 0.14 : 0.72));
+        var black = Solid(Palette.Fade(Colors.Black, Place == Place.Stage ? 0.14 : 0.72));
         return new Path { Data = shape, Fill = black, Stroke = black, StrokeThickness = size * 0.11, StrokeLineJoin = PenLineJoin.Round, Effect = Blur(size * 0.2) };
     }
 
@@ -188,6 +188,12 @@ public abstract class LyricStyle
 
     protected static string Bare(string text) => text.Trim().Trim(',', '.', '!', '?', '"', '“', '”', '(', ')', '…', ':', ';', '-', '–', '—', '、', '。');
 
+    /// <summary>A word in lower case without its punctuation, for styles that set each word on its own.</summary>
+    protected static string Plain(Word word) => Bare(word.Text) is { Length: > 0 } bare ? bare.ToLowerInvariant().Replace('\'', '’') : word.Text;
+
+    /// <summary>Whether the line pauses after a word.</summary>
+    protected static bool Pauses(Word word) => word.Text[^1] is ',' or '.' or '!' or '?' or ';' or ':';
+
     /// <summary>The word that carries the line: held longest for its place, and not a joining word.</summary>
     protected static int Stressed(IReadOnlyList<Word> words) =>
         Enumerable.Range(0, words.Count).MaxBy(i => (words[i].End - words[i].Start) * (IsMinor(words[i]) ? 0.2 : 1) * (i == words.Count - 1 ? 1.25 : 1));
@@ -239,7 +245,7 @@ public static class Looks
     static readonly HashSet<string> Families = new(Fonts.SystemFontFamilies.Select(family => family.Source), StringComparer.OrdinalIgnoreCase);   // first, because making the styles below reads it
 
     static readonly Func<LyricStyle>[] All =
-        [() => new FlowStyle(), () => new ElasticStyle(), () => new RansomStyle(), () => new NeonStyle(), () => new LedStyle(), () => new EditorialStyle(), () => new VinylStyle()];
+        [() => new FlowStyle(), () => new ElasticStyle(), () => new RansomStyle(), () => new NeonStyle(), () => new LedStyle(), () => new EditorialStyle(), () => new VinylStyle(), () => new ReelStyle(), () => new NightSkyStyle()];
 
     public static readonly string[] Names = [.. All.Select(make => make().Name)];
 
