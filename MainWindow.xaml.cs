@@ -68,8 +68,8 @@ public partial class MainWindow : Window
         EdgeGlow.Unchecked += (_, _) => _app.Change(_app.Settings with { Glow = false });
         TextSize.Value = app.Settings.Size;
         TextSize.ValueChanged += (_, e) => _app.Change(_app.Settings with { Size = Math.Round(e.NewValue, 2) });
-        Sooner.Click += (_, _) => _app.Nudge(0.25);
-        Later.Click += (_, _) => _app.Nudge(-0.25);
+        Sooner.Click += (_, _) => _app.Nudge(0.1);
+        Later.Click += (_, _) => _app.Nudge(-0.1);
         OnTime.Click += (_, _) => _app.Nudge(-_app.Offset);
         Tune.Checked += (_, _) => Slide(open: true);
         Tune.Unchecked += (_, _) => Slide(open: false);
@@ -104,6 +104,17 @@ public partial class MainWindow : Window
         PreviewMouseMove += (_, e) =>
         {
             if (e.GetPosition(this) is var at && at != _mouse) (_mouse, _sinceMoved) = (at, 0);   // it also fires when something moves under a still mouse
+        };
+        AllowDrop = true;
+        DragOver += (_, e) => e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        Drop += (_, e) =>
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.FirstOrDefault() is { } file)
+            {
+                bool ok = _app.ImportCustomLrc(file);
+                SongDetail.Text = ok ? $"Loaded custom lyrics: {System.IO.Path.GetFileName(file)}" : "Drop a timed .lrc file while a song is playing";
+                _copiedUntil = _clock.Elapsed.TotalSeconds + 2.5;
+            }
         };
     }
 

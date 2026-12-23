@@ -88,6 +88,7 @@ sealed class Controller
     readonly Overlay _overlay;
     readonly MediaWatcher _media = new();
     readonly Wallpaper _wallpaper = new();
+    readonly SongStore _songs = new();
     readonly Glow _glow;
     Tray? _tray;
     readonly Stopwatch _demoClock = Stopwatch.StartNew();
@@ -99,7 +100,8 @@ sealed class Controller
     string _key = "";
     IReadOnlyList<Line>? _lines;
     bool _polling, _inSight;
-    DateTime? _pausedSince;
+    DateTime? _pausedSince, _retryAt;
+    int _retrySeconds = 10;
     DateTime _heard;   // when a song was last playing
     string _artKey = "";   // the song whose cover is here, or is known to be missing
     (object For, BitmapSource Picture)? _glazed;
@@ -107,8 +109,11 @@ sealed class Controller
     /// <summary>Raised when anything the window shows changes: settings, colours, status or timing.</summary>
     internal event Action? Changed;
     internal Settings Settings => _settings;
+    internal SongStore Songs => _songs;
     internal Found Status { get; private set; }
     internal string State { get; private set; } = "";
+    internal string LyricSource { get; private set; } = "";
+    internal bool WordTimed { get; private set; }
     internal NowPlaying? Playing => _playing;
     internal IReadOnlyList<Line>? Lines => _lines;
     /// <summary>Where the song is, in seconds, adjusted by the timing setting.</summary>
@@ -133,7 +138,7 @@ sealed class Controller
             _overlay.Scale = _settings.Size;
             _overlay.Use(Configure(Looks.Make(_settings.Style)));
         };
-        if (demo) _lines = Lrc.Parse(Demo.Text, Demo.Length);
+        if (demo) { _lines = Lrc.Parse(Demo.Text, Demo.Length); LyricSource = "Demo"; }
         SetStatus(demo ? Found.Synced : Found.Nothing, demo ? "Demo lyrics" : "Nothing playing");
         // The window first: the tray icon and the overlay take most of a second to set up.
         if (openWindow) Open();
@@ -232,7 +237,7 @@ sealed class Controller
             _playing = np;
             if (np is null)
             {
-                if (_key.Length > 0) { _key = ""; _lines = null; _overlay.SetLines(null); Recolour(null, null); SetStatus(Found.Nothing, "Nothing playing"); }
+                if (_key.Length > 0) { _key = ""; _lines = null; _retryAt = null; Offset = 0; LyricSource = ""; WordTimed = false; _overlay.SetLines(null); Recolour(null, null); SetStatus(Found.Nothing, "Nothing playing"); }
                 return;
             }
             _pausedSince = np.Playing ? null : _pausedSince ?? DateTime.Now;
@@ -240,9 +245,19 @@ sealed class Controller
             {
                 _key = np.Key;
                 _lines = null;
+                _retryAt = null;
+                _retrySeconds = 10;
+                var saved = _songs.Get(_key);
+                Offset = saved.Offset;
+                _songs.RememberTrack(_key, np.Title, np.Artist);
                 _overlay.SetLines(null);
                 _ = Load(np);
                 _ = LoadArt(np);
+            }
+            else if (_retryAt is { } due && DateTime.Now >= due)
+            {
+                _retryAt = null;
+                _ = Load(np);
             }
             _overlay.Wake();
         }
@@ -256,23 +271,88 @@ sealed class Controller
         }
     }
 
-    // shortcut: a failed lookup (offline) isn't retried until the song changes; add a timed retry if that bites.
     async Task Load(NowPlaying np)
     {
+        // Prefer a user-imported custom .lrc file when linked to this track.
+        string custom = _songs.Get(np.Key).CustomLrc;
+        if (custom.Length > 0 && File.Exists(custom))
+        {
+            try
+            {
+                string raw = await File.ReadAllTextAsync(custom);
+                var local = Lrc.Parse(raw, np.Duration);
+                if (np.Key != _key) return;
+                if (local.Any(l => l.Words.Count > 0))
+                {
+                    _lines = local;
+                    LyricSource = "Custom .lrc";
+                    WordTimed = Lrc.ContainsWordTags(raw);
+                    _retryAt = null;
+                    _overlay.SetLines(local);
+                    SetStatus(Found.Synced, "Lyrics synced (custom file)");
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Fall back to LRCLIB if the linked file moved or became unreadable.
+            }
+        }
+
         SetStatus(Found.Looking, "Finding lyrics");
         try
         {
-            var lines = await Lyrics.FindAsync(np.Title, np.Artist, np.Album, np.Duration);
+            var found = await Lyrics.FindDetailedAsync(np.Title, np.Artist, np.Album, np.Duration, _songs);
             if (np.Key != _key) return;   // the song changed while we were looking
-            _lines = lines;
-            _overlay.SetLines(lines);
-            if (lines is null) SetStatus(Found.Missing, "No synced lyrics for this song");
+            _lines = found.Lines;
+            LyricSource = found.Source;
+            WordTimed = found.WordTimed;
+            _retryAt = null;
+            _retrySeconds = 10;
+            _overlay.SetLines(found.Lines);
+            if (found.Lines is null) SetStatus(Found.Missing, "No synced lyrics for this song");
             else SetStatus(Found.Synced, "Lyrics synced");
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
-            if (np.Key == _key) SetStatus(Found.Failed, "Lyrics lookup failed (offline?)");
+            if (np.Key != _key) return;
+            _retryAt = DateTime.Now.AddSeconds(_retrySeconds);
+            SetStatus(Found.Failed, $"Offline — retrying in {_retrySeconds} s");
+            _retrySeconds = Math.Min(45, _retrySeconds * 2);
         }
+    }
+
+    /// <summary>Links a local .lrc file to the current track and applies it immediately.</summary>
+    internal bool ImportCustomLrc(string path)
+    {
+        if (_playing is not { } np || !File.Exists(path)) return false;
+        try
+        {
+            if (new FileInfo(path).Length > 2 * 1024 * 1024) return false;
+            string raw = File.ReadAllText(path);
+            var lines = Lrc.Parse(raw, np.Duration);
+            if (!lines.Any(l => l.Words.Count > 0)) return false;
+            _songs.SetCustomLrc(np.Key, path);
+            _lines = lines;
+            LyricSource = "Custom .lrc";
+            WordTimed = Lrc.ContainsWordTags(raw);
+            _retryAt = null;
+            _overlay.SetLines(lines);
+            SetStatus(Found.Synced, "Lyrics synced (custom file)");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    internal int ClearLyricsCache()
+    {
+        Lyrics.ClearMemoryCache();
+        int removed = _songs.ClearCache();
+        Changed?.Invoke();
+        return removed;
     }
 
     /// <summary>Fetches the new song's cover. The last one stays until it is here, so the colours change once.</summary>
@@ -345,7 +425,8 @@ sealed class Controller
 
     internal void Nudge(double by)
     {
-        Offset = Math.Round(Offset + by, 2);
+        Offset = Math.Round(Math.Clamp(Offset + by, -30, 30), 2);
+        if (_key.Length > 0) _songs.SetOffset(_key, Offset);
         Changed?.Invoke();
     }
 
@@ -370,7 +451,7 @@ sealed record Settings(string Style = "Flow", string Font = "", double Size = 1,
     /// <summary>How version 1.0.0 saved the position. Read, but no longer written.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Top { get; init; }
 
-    static readonly string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WordGlow" + Program.Profile, "settings.json");
+    static readonly string FilePath = AppPaths.SettingsFile;
 
     public static Settings Load()
     {
@@ -396,8 +477,7 @@ sealed record Settings(string Style = "Flow", string Font = "", double Size = 1,
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this));
+            AppPaths.WriteAtomic(FilePath, JsonSerializer.Serialize(this));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -16,9 +16,12 @@ public static partial class Lyrics
 {
     static readonly HttpClient Http = MakeClient();
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    static readonly Dictionary<string, IReadOnlyList<Line>?> Cache = [];
+    static readonly Dictionary<string, (IReadOnlyList<Line>? Lines, bool WordTimed)> Cache = [];
+
+    public static void ClearMemoryCache() => Cache.Clear();
 
     sealed record Hit(string? TrackName, string? ArtistName, double? Duration, bool Instrumental, string? SyncedLyrics);
+    public sealed record LookupResult(IReadOnlyList<Line>? Lines, string Source, bool WordTimed);
 
     static HttpClient MakeClient()
     {
@@ -28,10 +31,26 @@ public static partial class Lyrics
     }
 
     /// <summary>Synced lyrics for a track, or null when LRCLIB has none. Throws when LRCLIB can't be reached.</summary>
-    public static async Task<IReadOnlyList<Line>?> FindAsync(string title, string artist, string album, double duration)
+    public static async Task<IReadOnlyList<Line>?> FindAsync(string title, string artist, string album, double duration) =>
+        (await FindDetailedAsync(title, artist, album, duration)).Lines;
+
+    /// <summary>Looks up synced lyrics using disk cache first, then LRCLIB, returning source and word-timing precision.</summary>
+    internal static async Task<LookupResult> FindDetailedAsync(string title, string artist, string album, double duration, SongStore? store = null)
     {
         string key = $"{artist}\n{title}\n{album}\n{Math.Round(duration)}";
-        if (Cache.TryGetValue(key, out var cached)) return cached;
+        if (Cache.TryGetValue(key, out var cached))
+            return new LookupResult(cached.Lines, cached.Lines is null ? "LRCLIB (none)" : "Memory cache", cached.WordTimed);
+
+        if (store?.ReadCachedLrc(key) is { Length: > 0 } diskLrc)
+        {
+            var diskLines = Lrc.Parse(diskLrc, duration);
+            if (diskLines.Any(l => l.Words.Count > 0))
+            {
+                bool wordTimed = Lrc.ContainsWordTags(diskLrc);
+                Cache[key] = (diskLines, wordTimed);
+                return new LookupResult(diskLines, "Disk cache", wordTimed);
+            }
+        }
 
         string clean = CleanTitle(title), first = FirstArtist(artist);
         var hit = await Exact(title, artist, album, duration)
@@ -39,9 +58,12 @@ public static partial class Lyrics
             // Video titles often read "Artist - Song", so search the title text on its own.
             ?? Best(await Search(Query(("q", title.Contains(" - ") ? clean : $"{clean} {first}"))), duration);
 
-        IReadOnlyList<Line>? lines = hit?.SyncedLyrics is { Length: > 0 } lrc ? Lrc.Parse(lrc, duration) : null;
-        Cache[key] = lines;
-        return lines;
+        string? raw = hit?.SyncedLyrics is { Length: > 0 } lrc ? lrc : null;
+        IReadOnlyList<Line>? lines = raw is null ? null : Lrc.Parse(raw, duration);
+        bool tagged = raw is not null && Lrc.ContainsWordTags(raw);
+        Cache[key] = (lines, tagged);
+        if (raw is not null) store?.WriteCachedLrc(key, raw);
+        return new LookupResult(lines, raw is null ? "LRCLIB (none)" : "LRCLIB", tagged);
     }
 
     static async Task<Hit?> Exact(string title, string artist, string album, double duration)
@@ -93,6 +115,8 @@ public static partial class Lrc
     [GeneratedRegex(@"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]")] private static partial Regex LineTag();
     [GeneratedRegex(@"<(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)>")] private static partial Regex WordTag();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
+
+    public static bool ContainsWordTags(string lrc) => WordTag().IsMatch(lrc);
 
     static double Seconds(Match m) =>
         int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) * 60

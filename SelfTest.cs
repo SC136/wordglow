@@ -127,6 +127,23 @@ static class SelfTest
                     if (!Rect.Inflate(field, 1, 10).Contains(NightSkyStyle.Box(stars[a].At, stars[a].Side, inks[a], 48, 0)) || sung.Where((box, b) => b != a && box.IntersectsWith(sung[a])).Any()) clashes++;
             }
         Check(clashes == 0, $"Night Sky keeps its words on screen and off each other{(clashes > 0 ? $" ({clashes} of 560 don't)" : "")}");
+        Check(Lrc.ContainsWordTags("[00:05.00]<00:05.00>One <00:05.40>two") && !Lrc.ContainsWordTags("[00:05.00]One two"), "detects enhanced word-timed LRC tags");
+        string testDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "WordGlowTest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new SongStore(System.IO.Path.Combine(testDir, "songs.json"), System.IO.Path.Combine(testDir, "cache"));
+            store.RememberTrack("k1", "Song A", "Artist A");
+            store.SetOffset("k1", -0.3);
+            store.SetCustomLrc("k1", "C:\\test.lrc");
+            store.WriteCachedLrc("cache-key-1", "[00:01.00]Hello world");
+            var reloaded = new SongStore(System.IO.Path.Combine(testDir, "songs.json"), System.IO.Path.Combine(testDir, "cache"));
+            Check(reloaded.Get("k1").Offset == -0.3 && reloaded.Get("k1").CustomLrc == "C:\\test.lrc" && reloaded.ReadCachedLrc("cache-key-1") == "[00:01.00]Hello world" && reloaded.ClearCache() == 1 && reloaded.CachedCount == 0,
+                "SongStore persists per-song offsets, custom .lrc links, and disk-cached lyrics atomically");
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(testDir, recursive: true); } catch { }
+        }
         Check(Pictures.Of.Keys.All(word => Pictures.Draw(word, 100) is not null), "every word in the picture list has a picture on this PC");
         foreach (var name in Looks.Names)
         {

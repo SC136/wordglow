@@ -55,7 +55,7 @@ sealed class Tray : IDisposable
         {
             open, status, new ToolStripSeparator(),
             show, style, new ToolStripSeparator(),
-            Item("Lyrics sooner", () => _app.Nudge(0.25)), Item("Lyrics later", () => _app.Nudge(-0.25)), new ToolStripSeparator(),
+            Item("Lyrics sooner (+0.1s)", () => _app.Nudge(0.1)), Item("Lyrics later (-0.1s)", () => _app.Nudge(-0.1)), new ToolStripSeparator(),
             Item("Quit", () => System.Windows.Application.Current.Shutdown()),
         });
     }
