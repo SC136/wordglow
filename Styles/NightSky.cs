@@ -142,12 +142,23 @@ public sealed class NightSkyStyle : LyricStyle
     void Paint(DrawingContext dc)
     {
         var pan = new Vector(_panX.Value, _panY.Value);
+        // Faint nebula clouds tinted by the song's palette give the sky real depth behind the constellations.
+        if (Place == Place.Stage)
+        {
+            double w = Room.Width, h = Room.Height;
+            dc.PushTransform(new TranslateTransform(pan.X * 0.18, pan.Y * 0.18));
+            double drift = 16 * Math.Sin(_t * 0.22);
+            dc.DrawEllipse(Glow(Colours.Accent, 0.09 + 0.03 * Pulse), null, new Point(w * 0.24 + drift, h * 0.34), w * 0.42, h * 0.52);
+            dc.DrawEllipse(Glow(Colours.Second, 0.08 + 0.025 * Pulse), null, new Point(w * 0.78 - drift, h * 0.66), w * 0.38, h * 0.48);
+            dc.Pop();
+        }
         for (int i = 0; i < _dust.Count; i++)
         {
             dc.PushTransform(new TranslateTransform(pan.X * 0.14 * (i + 1), pan.Y * 0.14 * (i + 1)));   // the brighter, the nearer
             dc.DrawGeometry(Solid(Palette.Fade(Colours.Text, 0.1 * (i + 1) * (0.7 + 0.3 * Math.Sin(_t * (0.6 + 0.3 * i) + i)))), null, _dust[i]);
             dc.Pop();
         }
+        if (Place == Place.Stage) ShootingStar(dc);
 
         foreach (var chart in _charts)
         {
@@ -157,6 +168,24 @@ public sealed class NightSkyStyle : LyricStyle
             for (int i = 0; i < chart.Stars.Count; i++) Shine(dc, chart, i);
             dc.Pop();
         }
+    }
+
+    /// <summary>An occasional quiet shooting star streaking across the stage sky.</summary>
+    void ShootingStar(DrawingContext dc)
+    {
+        const double Period = 8.5, Span = 0.85;
+        double slot = Math.Floor(_t / Period), phase = _t - slot * Period;
+        if (phase > Span) return;
+        double p = phase / Span, fade = Math.Sin(Math.PI * p);
+        var random = new Random((int)slot * 48611 + 17);
+        var start = new Point(Room.Width * (0.15 + 0.55 * random.NextDouble()), Room.Height * (0.08 + 0.32 * random.NextDouble()));
+        var dir = new Vector(280 + 160 * random.NextDouble(), 110 + 90 * random.NextDouble());
+        var head = start + dir * p;
+        var tail = start + dir * Math.Max(0, p - 0.34);
+        var brush = new LinearGradientBrush(Palette.Fade(Colours.Text, 0), Palette.Fade(Colours.Text, 0.72 * fade), tail, head) { MappingMode = BrushMappingMode.Absolute };
+        dc.DrawLine(new Pen(brush, 1.8) { EndLineCap = PenLineCap.Round }, tail, head);
+        dc.DrawEllipse(Glow(Colours.Second, 0.45 * fade), null, head, 14, 14);
+        dc.DrawEllipse(Solid(Palette.Fade(Colors.White, 0.85 * fade)), null, head, 1.8, 1.8);
     }
 
     /// <summary>The line to a star from the one before, drawn by a spark that arrives as the word is sung.</summary>
@@ -190,10 +219,17 @@ public sealed class NightSkyStyle : LyricStyle
         if (Place != Place.Stage) dc.DrawEllipse(Glow(Colors.Black, 0.5 * light), null, star.At, radius * 1.9, radius * 1.9);
         dc.DrawEllipse(Glow(Colours.Accent, light * (0.6 - 0.3 * past + 0.4 * flash)), null, star.At, glow, glow);
         dc.DrawGeometry(Solid(Palette.Fade(Colours.Text, light * (0.35 * (1 - past) + 0.5 * flash))), null, Spike(star.At, radius * (1.7 + 2.4 * flash), radius * (1.5 + 0.4 * flash), 0.03));   // wide rather than high, to stay off the word
-        double twinkle = radius * (1 + 0.07 * past * Math.Sin(_t * 2.1 + i * 2));
+        double twinkle = radius * (1 + 0.07 * past * Math.Sin(_t * 2.1 + i * 2) + 0.1 * Pulse);
         var spike = Spike(star.At, twinkle, twinkle, 0.27);
         if (Place != Place.Stage) dc.DrawGeometry(null, new Pen(Solid(Palette.Fade(Colors.Black, 0.4 * light)), Big * 0.08) { LineJoin = PenLineJoin.Round }, spike);
         dc.DrawGeometry(Solid(Palette.Fade(Colours.Text, light)), null, spike);
+
+        // Soft starlight wash behind the word currently being sung so it feels woven into the sky.
+        if (past < 0.95)
+        {
+            double midY = star.At.Y + down + (star.Ink.Top + star.Ink.Height / 2) * scale;
+            dc.DrawEllipse(Glow(Colours.Accent, 0.24 * light * (1 - past)), null, new Point(star.At.X, midY), Math.Max(Big * 1.2, star.Ink.Width * scale * 0.9), Big * 0.85 * scale);
+        }
 
         dc.PushTransform(new MatrixTransform(scale, 0, 0, scale, star.At.X, star.At.Y + down));
         dc.DrawGeometry(Solid(Palette.Fade(Palette.Mix(Colours.Text, Colours.Accent, 0.3 * past), light * (1 - 0.12 * past))), null, star.Shape);
