@@ -223,10 +223,14 @@ sealed class Controller
     void Decorate()
     {
         if (_demo || _playing is { Playing: true }) _heard = DateTime.Now;
-        bool on = Enabled && DateTime.Now - _heard < TimeSpan.FromSeconds(10);
-        bool ready = _demo || (_key.Length > 0 && _artKey == _key && !_restyle.IsEnabled);   // the last song's stay until the new cover is here and the lyrics wear its colours
-        _wallpaper.Show(ready && _settings.Wallpaper ? Glazed : null, on && _settings.Wallpaper);
-        _glow.Show(ready ? _overlay.Look.Colours : null, on && _settings.Glow, new WindowInteropHelper(_overlay).Handle);
+        bool holdForever = _settings.GlowHoldSeconds >= 60;
+        bool on = Enabled && (holdForever || DateTime.Now - _heard < TimeSpan.FromSeconds(Math.Clamp(_settings.GlowHoldSeconds, 2, 60)));
+        bool ready = _demo || (_key.Length > 0 && _artKey == _key && !_restyle.IsEnabled) || (holdForever && _overlay.Look.Colours is not null);
+        bool wallpaperOn = Enabled && DateTime.Now - _heard < TimeSpan.FromSeconds(10) && _settings.Wallpaper;
+        _wallpaper.Show(ready && _settings.Wallpaper ? Glazed : null, wallpaperOn);
+        bool windowHidden = _window is null || _window.WindowState == WindowState.Minimized;
+        bool glowWanted = _settings.Glow || (_settings.BorderGlow && _settings.GlowInTray && windowHidden);
+        _glow.Show(ready ? _overlay.Look.Colours : null, on && glowWanted, new WindowInteropHelper(_overlay).Handle, _settings.GlowBrightness, _settings.GlowReach);
         Power.KeepAwake(_settings.KeepAwake && (_demo || _playing is { Playing: true }));
     }
 
@@ -497,6 +501,11 @@ sealed record Settings(
     bool KeepAwake = false,
     bool BorderGlow = true,
     double BorderGlowStrength = 0.8,
+    double GlowBrightness = 0.85,
+    double GlowReach = 1.0,
+    int GlowHoldSeconds = 15,
+    bool GlowInTray = true,
+    bool HideInFullscreen = true,
     string CustomAccent = "",
     string CustomSecond = "",
     string CustomText = "")
@@ -529,6 +538,9 @@ sealed record Settings(
             Font = Looks.Faces.Contains(saved.Font) ? saved.Font : "",
             Size = Math.Clamp(saved.Size, 0.6, 1.6),
             BorderGlowStrength = Math.Clamp(saved.BorderGlowStrength, 0, 1),
+            GlowBrightness = Math.Clamp(saved.GlowBrightness, 0.05, 1.0),
+            GlowReach = Math.Clamp(saved.GlowReach, 0.3, 1.8),
+            GlowHoldSeconds = Math.Clamp(saved.GlowHoldSeconds, 2, 60),
         };
     }
 

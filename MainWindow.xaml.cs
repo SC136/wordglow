@@ -70,8 +70,12 @@ public partial class MainWindow : Window
         KeepAwake.Unchecked += (_, _) => _app.Change(_app.Settings with { KeepAwake = false });
         AppGlow.Checked += (_, _) => _app.Change(_app.Settings with { BorderGlow = true });
         AppGlow.Unchecked += (_, _) => _app.Change(_app.Settings with { BorderGlow = false });
-        GlowStrength.Value = app.Settings.BorderGlowStrength;
-        GlowStrength.ValueChanged += (_, e) => _app.Change(_app.Settings with { BorderGlowStrength = Math.Round(e.NewValue, 2) });
+        GlowStrength.Value = app.Settings.GlowBrightness;
+        GlowStrength.ValueChanged += (_, e) => _app.Change(_app.Settings with { GlowBrightness = Math.Round(e.NewValue, 2), BorderGlowStrength = Math.Round(e.NewValue, 2) });
+        GlowReach.Value = app.Settings.GlowReach;
+        GlowReach.ValueChanged += (_, e) => _app.Change(_app.Settings with { GlowReach = Math.Round(e.NewValue, 2) });
+        GlowHold.Value = app.Settings.GlowHoldSeconds;
+        GlowHold.ValueChanged += (_, e) => _app.Change(_app.Settings with { GlowHoldSeconds = (int)Math.Round(e.NewValue) });
         HexAccent.TextChanged += (_, _) => ApplyHex();
         HexSecond.TextChanged += (_, _) => ApplyHex();
         HexText.TextChanged += (_, _) => ApplyHex();
@@ -190,9 +194,13 @@ public partial class MainWindow : Window
         EdgeGlow.IsChecked = settings.Glow;
         KeepAwake.IsChecked = settings.KeepAwake;
         AppGlow.IsChecked = settings.BorderGlow;
-        GlowStrength.Value = settings.BorderGlowStrength;
-        GlowValue.Text = $"{Math.Round(settings.BorderGlowStrength * 100)}%";
-        GlowRow.Visibility = settings.BorderGlow ? Visibility.Visible : Visibility.Collapsed;
+        GlowStrength.Value = settings.GlowBrightness;
+        GlowValue.Text = $"{Math.Round(settings.GlowBrightness * 100)}%";
+        GlowReach.Value = settings.GlowReach;
+        ReachValue.Text = $"{settings.GlowReach:0.0}×";
+        GlowHold.Value = settings.GlowHoldSeconds;
+        HoldValue.Text = settings.GlowHoldSeconds >= 60 ? "Always" : $"{settings.GlowHoldSeconds} s";
+        GlowRow.Visibility = settings.BorderGlow || settings.Glow ? Visibility.Visible : Visibility.Collapsed;
         _rim.Visibility = settings.BorderGlow ? Visibility.Visible : Visibility.Collapsed;
         if (!HexAccent.IsKeyboardFocused && HexAccent.Text != settings.CustomAccent) HexAccent.Text = settings.CustomAccent;
         if (!HexSecond.IsKeyboardFocused && HexSecond.Text != settings.CustomSecond) HexSecond.Text = settings.CustomSecond;
@@ -312,7 +320,8 @@ public partial class MainWindow : Window
             Func<double, double> beat = _app.Settings.Glow ? _app.Beat
                 : _app.Singing || _app.Playing is null ? ago => 0.42 * Rim.Tap(ago)
                 : _ => 0;
-            _rim.Strength = Math.Clamp(_app.Settings.BorderGlowStrength, 0, 1);
+            _rim.Strength = Math.Clamp(_app.Settings.GlowBrightness, 0.05, 1);
+            _rim.Scale = 0.5 * Math.Clamp(_app.Settings.GlowReach, 0.3, 1.8);
             _rim.Paint(activeLook.Colours, dt, beat);
         }
         UpdateProgress();
