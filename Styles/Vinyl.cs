@@ -193,7 +193,35 @@ public sealed class VinylStyle : LyricStyle
             specks.Children.Add(speck);
         }
 
-        var record = new Canvas { Children = { disc, specks } };
+        // If an album cover is loaded, print it onto the spinning center label with a crisp spindle hole and rim ring.
+        var label = new Canvas { RenderTransform = _dust };
+        if (Art is { } cover)
+        {
+            double labelRadius = Radius * 0.34;
+            var art = new Ellipse
+            {
+                Width = 2 * labelRadius, Height = 2 * labelRadius,
+                Fill = new ImageBrush(cover) { Stretch = Stretch.UniformToFill },
+                Stroke = Solid(Palette.Fade(Colours.Accent, 0.55)), StrokeThickness = 2.5,
+            };
+            Canvas.SetLeft(art, -labelRadius);
+            Canvas.SetTop(art, -labelRadius);
+            label.Children.Add(art);
+            var ring = new Ellipse
+            {
+                Width = 2 * labelRadius * 0.91, Height = 2 * labelRadius * 0.91,
+                Stroke = Solid(Palette.Fade(Colors.White, 0.22)), StrokeThickness = 1.2,
+            };
+            Canvas.SetLeft(ring, -labelRadius * 0.91);
+            Canvas.SetTop(ring, -labelRadius * 0.91);
+            label.Children.Add(ring);
+            var hole = new Ellipse { Width = 18, Height = 18, Fill = Solid(Color.FromRgb(0x10, 0x10, 0x14)), Stroke = Solid(Palette.Fade(Colors.White, 0.28)), StrokeThickness = 1 };
+            Canvas.SetLeft(hole, -9);
+            Canvas.SetTop(hole, -9);
+            label.Children.Add(hole);
+        }
+
+        var record = new Canvas { Children = { disc, label, specks } };
         if (Up < 0) record.RenderTransform = new ScaleTransform(1, -1);
         _spinner.RenderTransform = _turn;
         var place = new Canvas { Children = { shade, record, _spinner } };
