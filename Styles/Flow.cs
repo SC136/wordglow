@@ -129,7 +129,7 @@ public sealed class FlowStyle : LyricStyle
             cell.Edge.EndPoint = new Point(edge, 0);
             cell.Lit.Opacity = p <= 0 ? 0 : 1;
             cell.Lit.OpacityMask = p is > 0 and < 1 ? cell.Edge : null;   // only the word being sung pays for a mask
-            cell.Glow.Opacity = glow < 0.02 ? 0 : glow * 0.9;
+            cell.Glow.Opacity = glow < 0.02 ? 0 : Math.Min(1, glow * (0.95 + 0.22 * Pulse));
             cell.Rise.Y = Size * 0.1 * (1 - lit);
             cell.Swell.ScaleX = cell.Swell.ScaleY = 1 + Math.Clamp(length - 0.45, 0, 0.6) * 0.12 * Math.Sin(Math.PI * Math.Clamp(p, 0, 1));   // held words swell
         }
