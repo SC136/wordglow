@@ -445,10 +445,12 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="Art" Width="48" Height="48" CornerRadius="10" BorderBrush="#38FFFFFF" BorderThickness="1">
+                    <Border Width="48" Height="48" CornerRadius="10" Background="#FF0B0B0E" IsHitTestVisible="False">
                         <Border.Effect>
-                            <DropShadowEffect x:Name="ArtGlow" BlurRadius="22" ShadowDepth="0" Opacity="0.48" Color="#FF7FA2FF"/>
+                            <DropShadowEffect x:Name="ArtGlow" BlurRadius="22" ShadowDepth="0" Opacity="0.52" Color="#FF7FA2FF"/>
                         </Border.Effect>
+                    </Border>
+                    <Border x:Name="Art" Width="48" Height="48" CornerRadius="10" BorderBrush="#38FFFFFF" BorderThickness="1">
                         <TextBlock x:Name="Note" Text="&#xEC4F;" FontFamily="{StaticResource Icons}" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Grid.Column="1" Margin="14,0,24,0" VerticalAlignment="Center">
@@ -476,8 +478,13 @@
                 <Grid.RenderTransform>
                     <TranslateTransform x:Name="PanelRise"/>
                 </Grid.RenderTransform>
+                <Border CornerRadius="22" Background="#FF0B0B0E" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.48" Color="Black"/>
+                    </Border.Effect>
+                </Border>
                 <Border x:Name="PanelGlass" CornerRadius="22"/>
-                <Border CornerRadius="22" Background="#9E0B0B0E" BorderThickness="1">
+                <Border CornerRadius="22" Background="#9E0B0B0E" BorderThickness="1" IsHitTestVisible="False">
                     <Border.BorderBrush>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                             <GradientStop Color="#4DFFFFFF" Offset="0"/>
@@ -485,9 +492,6 @@
                             <GradientStop Color="#2BFFFFFF" Offset="1"/>
                         </LinearGradientBrush>
                     </Border.BorderBrush>
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.45" Color="Black"/>
-                    </Border.Effect>
                 </Border>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,4">
                     <ScrollViewer.Template>
