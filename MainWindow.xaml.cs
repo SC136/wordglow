@@ -33,7 +33,7 @@ public partial class MainWindow : Window
     Miniature _miniature = null!;
     IReadOnlyList<Line>? _lines, _title;
     string _titled = "";
-    double _titledAt, _sinceMoved, _shown = 1;
+    double _titledAt, _sinceMoved, _shown = 1, _copiedUntil;
     bool _fullscreen;
     WindowState _beforeFull = WindowState.Normal;
     (string, string, string, Palette?)? _staged;   // the look on stage: style, font, colours, cover
@@ -237,6 +237,11 @@ public partial class MainWindow : Window
         }
         _stage.Step(_app.Above ? null : lines, t, dt, _app.Settings.Glow ? _app.Beat(0) : 0);
         UpdateProgress();
+        if (_copiedUntil > 0 && _clock.Elapsed.TotalSeconds >= _copiedUntil)
+        {
+            _copiedUntil = 0;
+            Refresh();
+        }
         if (Panel.Visibility == Visibility.Visible) _miniature.Step(lines, t, dt);
         foreach (var tile in _tiles.Values) Preview(tile, dt);
 
@@ -381,11 +386,29 @@ public partial class MainWindow : Window
         Restage();
     }
 
-    /// <summary>F11 toggles fullscreen stage mode; left and right change the style; Escape puts the settings away or exits fullscreen.</summary>
+    void CopyCard()
+    {
+        double scale = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        int w = (int)Math.Round(_stage.ActualWidth * scale), h = (int)Math.Round(_stage.ActualHeight * scale);
+        if (w < 16 || h < 16) return;
+        var bitmap = new RenderTargetBitmap(w, h, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(_stage);
+        bitmap.Freeze();
+        Clipboard.SetImage(bitmap);
+        _copiedUntil = _clock.Elapsed.TotalSeconds + 1.8;
+        SongDetail.Text = "Lyric card copied to clipboard";
+    }
+
+    /// <summary>F11 toggles fullscreen stage mode; Ctrl+Shift+C copies the stage; left and right change the style; Escape puts the settings away or exits fullscreen.</summary>
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         _sinceMoved = 0;
-        if (e.Key == Key.F11)
+        if (e.Key == Key.C && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            CopyCard();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F11)
         {
             ToggleFullscreen();
             e.Handled = true;
