@@ -172,14 +172,30 @@ public sealed class RansomStyle : LyricStyle
             double padX = tall * (0.07 + 0.07 * random.NextDouble()), padY = tall * (0.07 + 0.08 * random.NextDouble());
             double w = ink.Width + 2 * padX, h = ink.Height + 2 * padY;
             var (paper, print) = Stock(random, strip);
+            var scrapShape = Scissors(w, h, tall * 0.045, random);
+            var grain = new ImageBrush(Backdrop.Noise) { TileMode = TileMode.Tile, ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, 128, 128), Opacity = 0.28 };
             var root = new Canvas
             {
                 Children =
                 {
-                    new Path { Data = Scissors(w, h, tall * 0.045, random), Fill = Solid(paper), Stroke = Solid(Palette.Fade(Colors.White, 0.5)), StrokeThickness = 0.8, Effect = new DropShadowEffect { BlurRadius = 9, ShadowDepth = 3.5, Direction = 290, Opacity = 0.5 } },
+                    new Path { Data = scrapShape, Fill = Solid(paper), Stroke = Solid(Palette.Fade(Colors.White, 0.5)), StrokeThickness = 0.8, Effect = new DropShadowEffect { BlurRadius = 9, ShadowDepth = 3.5, Direction = 290, Opacity = 0.5 } },
+                    new Path { Data = scrapShape, Fill = grain },
                     new Path { Data = shape, Fill = Solid(print), RenderTransform = new TranslateTransform(-ink.X - ink.Width / 2, -ink.Y - ink.Height / 2) },
                 },
             };
+            // Occasional translucent masking-tape strip pinning down larger cutouts.
+            if (!strip && random.NextDouble() < 0.2)
+            {
+                double side = random.NextDouble() < 0.5 ? -1 : 1;
+                var tape = new Rectangle
+                {
+                    Width = tall * 0.34, Height = tall * 0.11, RadiusX = 1, RadiusY = 1,
+                    Fill = Solid(Color.FromArgb(0x78, 0xF5, 0xE8, 0xC4)),
+                    Stroke = Solid(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), StrokeThickness = 0.6,
+                    RenderTransform = new RotateTransform(side * (24 + random.NextDouble() * 14)),
+                };
+                Put(root, tape, side * (w * 0.32) - tape.Width / 2, -h * 0.48);
+            }
             var scrap = new Scrap
             {
                 Root = Cached(root),
