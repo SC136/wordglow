@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     readonly DispatcherTimer _resized = new() { Interval = TimeSpan.FromMilliseconds(120) };
     readonly Dictionary<string, Tile> _tiles = [];
     Stage _stage = null!;
+    RimView _rim = null!;
     Miniature _miniature = null!;
     IReadOnlyList<Line>? _lines, _title;
     string _titled = "";
@@ -112,6 +113,8 @@ public partial class MainWindow : Window
         double pixels = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         Whole.Children.Remove(_stage);
         Whole.Children.Insert(0, _stage = new Stage(pixels));
+        Whole.Children.Remove(_rim);
+        Whole.Children.Add(_rim = new RimView { IsHitTestVisible = false, Scale = 0.5, Strength = 0.8 });
         Controls.CacheMode = new BitmapCache(pixels);   // or every button is drawn again whenever the colours behind it move
         _stage.MouseLeftButtonDown += (_, e) =>
         {
@@ -236,6 +239,13 @@ public partial class MainWindow : Window
             _lines = lines;
         }
         _stage.Step(_app.Above ? null : lines, t, dt, _app.Settings.Glow ? _app.Beat(0) : 0);
+        if (_stage.Look is { } activeLook)
+        {
+            Func<double, double> beat = _app.Settings.Glow ? _app.Beat
+                : _app.Singing || _app.Playing is null ? ago => 0.42 * Rim.Tap(ago)
+                : _ => 0;
+            _rim.Paint(activeLook.Colours, dt, beat);
+        }
         UpdateProgress();
         if (_copiedUntil > 0 && _clock.Elapsed.TotalSeconds >= _copiedUntil)
         {

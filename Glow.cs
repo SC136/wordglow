@@ -109,23 +109,28 @@ sealed class Rim
     }
 }
 
-/// <summary>The light round a drawing of a screen, for the small desktop in the app window.</summary>
+/// <summary>The light round a drawing of a screen, for the small desktop and the app window border.</summary>
 sealed class RimView : FrameworkElement
 {
     readonly WriteableBitmap _bitmap = new(Rim.Columns, Rim.Rows, 96, 96, PixelFormats.Pbgra32, null);
     readonly Rim _rim = new();
 
+    public double Scale { get; set; } = 1;
+    public double Strength { get; set; } = 1;
+
     public void Paint(Palette palette, double dt, Func<double, double> beat)
     {
-        _rim.Paint(palette, dt, beat, 1);
+        _rim.Paint(palette, dt, beat, Math.Clamp(Strength, 0, 1));
         _bitmap.WritePixels(new Int32Rect(0, 0, Rim.Columns, Rim.Rows), _rim.Pixels, Rim.Columns * 4, 0);
     }
 
     protected override void OnRender(DrawingContext dc)
     {
+        double w = ActualWidth > 0 ? ActualWidth : Width, h = ActualHeight > 0 ? ActualHeight : Height;
+        if (double.IsNaN(w) || double.IsNaN(h) || w <= 0 || h <= 0) return;
         for (int edge = 0; edge < 4; edge++)
         {
-            var (part, place) = Rim.Edge(edge, Width, Height, 1);
+            var (part, place) = Rim.Edge(edge, w, h, Scale);
             dc.PushTransform(new MatrixTransform(place));
             dc.PushClip(new RectangleGeometry(part));
             dc.DrawImage(_bitmap, new Rect(0, 0, Rim.Columns, Rim.Rows));
