@@ -33,6 +33,15 @@ dotnet run -c Release
 
 Closing the window leaves WordGlow in the tray, by the clock. To quit, right-click its icon there.
 
+## Project layout
+
+- `App/` — entry point, app controller, and system tray icon
+- `Views/` — main window XAML and code-behind
+- `Services/` — media controls, lyrics lookup/parsers (`.lrc`, `.elrc`, `.ttml`, `.srt`), offline cache & song store, keep-awake, startup & global hotkeys
+- `Visuals/` — OKLab liquid backdrop, persistent edge/window glow, ribbed-glass wallpaper, desktop overlay, palette extraction, and icon glyphs
+- `Styles/` — base `LyricStyle` registry and all 19 animated styles
+- `Diagnostics/` — built-in self-tests (`--selftest`) and snapshot renderer (`--snapshot`)
+
 ## Good to know
 
 - Lyrics come from [LRCLIB](https://lrclib.net), a free community database. To find them, WordGlow sends it the title, artist, album and length of whatever is playing, videos included.
