@@ -131,11 +131,12 @@ sealed class Controller
         _demo = demo;
         _glow = new Glow(demo);
         if (style is not null) _settings = _settings with { Style = style };
-        _overlay = new Overlay(Configure(Looks.Make(_settings.Style)), _settings.Size) { Clock = SongTime };
+        _overlay = new Overlay(Configure(Looks.Make(_settings.Style)), _settings.Size) { Clock = SongTime, ScreenName = _settings.Screen };
         _restyle.Tick += (_, _) =>
         {
             _restyle.Stop();
             _overlay.Scale = _settings.Size;
+            _overlay.ScreenName = _settings.Screen;
             _overlay.Use(Configure(Looks.Make(_settings.Style)));
         };
         if (demo) { _lines = Lrc.Parse(Demo.Text, Demo.Length); LyricSource = "Demo"; }
@@ -149,7 +150,7 @@ sealed class Controller
     {
         _tray = new Tray(this);
         _tray.Tip("WordGlow: " + StatusLine());
-        Application.Current.Exit += (_, _) => _tray.Dispose();   // otherwise the icon lingers until hovered
+        Application.Current.Exit += (_, _) => { Power.KeepAwake(false); _tray.Dispose(); };   // otherwise the icon lingers until hovered
         _overlay.Show();
         _overlay.SetLines(_lines);
         // The overlay stops drawing once its words fade out; this wakes it for the next line or song.
@@ -211,6 +212,7 @@ sealed class Controller
         bool ready = _demo || (_key.Length > 0 && _artKey == _key && !_restyle.IsEnabled);   // the last song's stay until the new cover is here and the lyrics wear its colours
         _wallpaper.Show(ready && _settings.Wallpaper ? Glazed : null, on && _settings.Wallpaper);
         _glow.Show(ready ? _overlay.Look.Colours : null, on && _settings.Glow, new WindowInteropHelper(_overlay).Handle);
+        Power.KeepAwake(_settings.KeepAwake && (_demo || _playing is { Playing: true }));
     }
 
     /// <summary>How hard the music hit so many seconds ago, 0 to 1.</summary>
@@ -446,7 +448,21 @@ sealed class Controller
 /// empty Colours mean the album cover's, and otherwise it is the style whose colours to use. Wallpaper: whether the cover goes behind the desktop icons.
 /// Glow: whether light runs round the screens.
 /// </summary>
-sealed record Settings(string Style = "Flow", string Font = "", double Size = 1, [property: JsonConverter(typeof(JsonStringEnumConverter))] Place Place = Place.Bottom, string Colours = "", bool Wallpaper = false, bool Glow = false)
+sealed record Settings(
+    string Style = "Flow",
+    string Font = "",
+    double Size = 1,
+    [property: JsonConverter(typeof(JsonStringEnumConverter))] Place Place = Place.Bottom,
+    string Colours = "",
+    bool Wallpaper = false,
+    bool Glow = false,
+    string Screen = "",
+    bool KeepAwake = false,
+    bool BorderGlow = true,
+    double BorderGlowStrength = 0.8,
+    string CustomAccent = "",
+    string CustomSecond = "",
+    string CustomText = "")
 {
     /// <summary>How version 1.0.0 saved the position. Read, but no longer written.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Top { get; init; }
@@ -470,7 +486,13 @@ sealed record Settings(string Style = "Flow", string Font = "", double Size = 1,
         var saved = JsonSerializer.Deserialize<Settings>(json) ?? new();
         if (saved.Top is bool top) saved = saved with { Place = top ? Place.Top : Place.Bottom, Top = null };
         // An older version's styles and fonts may be gone.
-        return saved with { Style = Looks.Names.Contains(saved.Style) ? saved.Style : Looks.Names[0], Font = Looks.Faces.Contains(saved.Font) ? saved.Font : "", Size = Math.Clamp(saved.Size, 0.6, 1.6) };
+        return saved with
+        {
+            Style = Looks.Names.Contains(saved.Style) ? saved.Style : Looks.Names[0],
+            Font = Looks.Faces.Contains(saved.Font) ? saved.Font : "",
+            Size = Math.Clamp(saved.Size, 0.6, 1.6),
+            BorderGlowStrength = Math.Clamp(saved.BorderGlowStrength, 0, 1),
+        };
     }
 
     public void Save()

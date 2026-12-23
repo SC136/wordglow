@@ -66,6 +66,11 @@ public partial class MainWindow : Window
         CoverPaper.Unchecked += (_, _) => _app.Change(_app.Settings with { Wallpaper = false });
         EdgeGlow.Checked += (_, _) => _app.Change(_app.Settings with { Glow = true });
         EdgeGlow.Unchecked += (_, _) => _app.Change(_app.Settings with { Glow = false });
+        KeepAwake.Checked += (_, _) => _app.Change(_app.Settings with { KeepAwake = true });
+        KeepAwake.Unchecked += (_, _) => _app.Change(_app.Settings with { KeepAwake = false });
+        AppGlow.Checked += (_, _) => _app.Change(_app.Settings with { BorderGlow = true });
+        AppGlow.Unchecked += (_, _) => _app.Change(_app.Settings with { BorderGlow = false });
+        BuildScreenPicker();
         TextSize.Value = app.Settings.Size;
         TextSize.ValueChanged += (_, e) => _app.Change(_app.Settings with { Size = Math.Round(e.NewValue, 2) });
         Sooner.Click += (_, _) => _app.Nudge(0.1);
@@ -163,6 +168,10 @@ public partial class MainWindow : Window
         (settings.Place switch { Place.Top => AtTop, Place.Middle => AtMiddle, _ => AtBottom }).IsChecked = true;
         CoverPaper.IsChecked = settings.Wallpaper;
         EdgeGlow.IsChecked = settings.Glow;
+        KeepAwake.IsChecked = settings.KeepAwake;
+        AppGlow.IsChecked = settings.BorderGlow;
+        _rim.Visibility = settings.BorderGlow ? Visibility.Visible : Visibility.Collapsed;
+        foreach (RadioButton screenBtn in ScreenPicker.Children) screenBtn.IsChecked = (string)screenBtn.DataContext == settings.Screen;
         foreach (var (name, tile) in _tiles) tile.Button.IsChecked = name == settings.Style;
         foreach (RadioButton face in Faces.Children) face.IsChecked = (string)face.DataContext == settings.Font;
         foreach (RadioButton swatch in Swatches.Children) swatch.IsChecked = (string)swatch.DataContext == settings.Colours;
@@ -256,11 +265,12 @@ public partial class MainWindow : Window
             _lines = lines;
         }
         _stage.Step(_app.Above ? null : lines, t, dt, _app.Settings.Glow ? _app.Beat(0) : 0);
-        if (_stage.Look is { } activeLook)
+        if (_stage.Look is { } activeLook && _app.Settings.BorderGlow)
         {
             Func<double, double> beat = _app.Settings.Glow ? _app.Beat
                 : _app.Singing || _app.Playing is null ? ago => 0.42 * Rim.Tap(ago)
                 : _ => 0;
+            _rim.Strength = Math.Clamp(_app.Settings.BorderGlowStrength, 0, 1);
             _rim.Paint(activeLook.Colours, dt, beat);
         }
         UpdateProgress();
@@ -363,6 +373,23 @@ public partial class MainWindow : Window
         stage.Step(line, pose, 0.5);
         button.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.35)));
         return new Tile(button, stage, line, pose);
+    }
+
+    void BuildScreenPicker()
+    {
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        ScreenPicker.Children.Clear();
+        if (screens.Length <= 1) { ScreenRow.Visibility = Visibility.Collapsed; return; }
+        ScreenRow.Visibility = Visibility.Visible;
+        for (int i = 0; i < screens.Length; i++)
+        {
+            var s = screens[i];
+            string value = s.Primary ? "" : s.DeviceName;
+            string label = s.Primary ? "Main" : $"Display {i + 1}";
+            var btn = new RadioButton { GroupName = "screen", DataContext = value, Content = label, Style = (Style)FindResource("Segment"), IsChecked = value == _app.Settings.Screen, ToolTip = $"{s.Bounds.Width}×{s.Bounds.Height}" };
+            btn.Checked += (_, _) => _app.Change(_app.Settings with { Screen = value });
+            ScreenPicker.Children.Add(btn);
+        }
     }
 
     RadioButton Face(string name)

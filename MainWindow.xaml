@@ -538,7 +538,16 @@
                         <UniformGrid Columns="2" Margin="-3,10,-3,0">
                             <ToggleButton x:Name="CoverPaper" Style="{StaticResource Extra}" Content="Cover wallpaper" Tag="&#xE91B;" ToolTip="The album cover behind your desktop icons while a song plays"/>
                             <ToggleButton x:Name="EdgeGlow" Style="{StaticResource Extra}" Content="Edge glow" Tag="&#xE706;" ToolTip="Light round your screens while a song plays. It follows the sound your PC makes; nothing is recorded."/>
+                            <ToggleButton x:Name="KeepAwake" Style="{StaticResource Extra}" Content="Keep awake" Tag="&#xE7F4;" Margin="3,6,3,0" ToolTip="Keep your screen from sleeping while music plays"/>
+                            <ToggleButton x:Name="AppGlow" Style="{StaticResource Extra}" Content="Window glow" Tag="&#xE708;" Margin="3,6,3,0" ToolTip="Song-coloured glow around this app window's border"/>
                         </UniformGrid>
+
+                        <Grid x:Name="ScreenRow" Margin="0,10,0,0" Visibility="Collapsed">
+                            <TextBlock Text="Display" Style="{StaticResource Heading}" VerticalAlignment="Top" Margin="0,4,0,0"/>
+                            <Border HorizontalAlignment="Right" CornerRadius="10" Background="{StaticResource Glass}">
+                                <WrapPanel x:Name="ScreenPicker"/>
+                            </Border>
+                        </Grid>
 
                         <Grid Margin="0,12,0,6">
                             <TextBlock Text="Typeface" Style="{StaticResource Heading}"/>
