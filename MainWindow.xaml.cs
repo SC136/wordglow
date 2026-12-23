@@ -381,6 +381,8 @@ public partial class MainWindow : Window
         {
             _beforeFull = WindowState;
             Tune.IsChecked = false;
+            // Resetting to Normal before changing WindowStyle lets Maximized truly cover the taskbar.
+            if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
             WindowStyle = WindowStyle.None;
             WindowState = WindowState.Maximized;
             Whole.Margin = new Thickness(0);
@@ -388,6 +390,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            WindowState = WindowState.Normal;
             WindowStyle = WindowStyle.SingleBorderWindow;
             WindowState = _beforeFull;
             Whole.Margin = new Thickness(WindowState == WindowState.Maximized ? 8 : 0);
