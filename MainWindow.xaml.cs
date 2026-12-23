@@ -34,6 +34,8 @@ public partial class MainWindow : Window
     IReadOnlyList<Line>? _lines, _title;
     string _titled = "";
     double _titledAt, _sinceMoved, _shown = 1;
+    bool _fullscreen;
+    WindowState _beforeFull = WindowState.Normal;
     (string, string, string, Palette?)? _staged;   // the look on stage: style, font, colours, cover
     (string, string, string, Palette?, double, Place, bool, bool)? _miniatured;
     Point _mouse;
@@ -81,7 +83,7 @@ public partial class MainWindow : Window
         Loaded += (_, _) => { Restage(); CompositionTarget.Rendering += OnFrame; };
         StateChanged += (_, _) =>
         {
-            Whole.Margin = new Thickness(WindowState == WindowState.Maximized ? 8 : 0);   // a maximised window hangs over the screen's edges
+            Whole.Margin = new Thickness(!_fullscreen && WindowState == WindowState.Maximized ? 8 : 0);   // a maximised window hangs over the screen's edges
             Maximise.Content = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
             CompositionTarget.Rendering -= OnFrame;
             if (WindowState != WindowState.Minimized) CompositionTarget.Rendering += OnFrame;
@@ -180,7 +182,8 @@ public partial class MainWindow : Window
         look.Place = Place.Stage;
         look.RenderScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         double right = Tune.IsChecked == true ? Panel.Width + Panel.Margin.Right + 24 : 28;
-        look.Fit(Whole.RenderSize, new Thickness(28, 60, right, Dock.ActualHeight + Dock.Margin.Bottom + 30));
+        var inset = _fullscreen ? new Thickness(40, 48, 40, 48) : new Thickness(28, 60, right, Dock.ActualHeight + Dock.Margin.Bottom + 30);
+        look.Fit(Whole.RenderSize, inset);
         _stage.Play(look);
         Frost();
     }
@@ -237,9 +240,10 @@ public partial class MainWindow : Window
         if (Panel.Visibility == Visibility.Visible) _miniature.Step(lines, t, dt);
         foreach (var tile in _tiles.Values) Preview(tile, dt);
 
-        // While a song plays and the mouse rests, only the lyrics stay.
+        // While a song plays and the mouse rests (or in fullscreen stage mode), only the lyrics stay.
         _sinceMoved += dt;
-        bool rest = _sinceMoved > RestAfter && _app.Singing && Tune.IsChecked != true && !Dock.IsMouseOver;
+        bool rest = (_fullscreen && _sinceMoved > 1.5 && Tune.IsChecked != true && !Dock.IsMouseOver)
+            || (_sinceMoved > RestAfter && _app.Singing && Tune.IsChecked != true && !Dock.IsMouseOver);
         double shown = Math.Clamp(_shown + (rest ? -dt / 0.6 : dt / 0.18), 0, 1);
         if (shown == _shown) return;
         Controls.Opacity = _shown = shown;
@@ -355,13 +359,45 @@ public partial class MainWindow : Window
 
     void Grow() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
-    /// <summary>Left and right change the style; Escape puts the settings away.</summary>
+    void ToggleFullscreen()
+    {
+        _fullscreen = !_fullscreen;
+        if (_fullscreen)
+        {
+            _beforeFull = WindowState;
+            Tune.IsChecked = false;
+            WindowStyle = WindowStyle.None;
+            WindowState = WindowState.Maximized;
+            Whole.Margin = new Thickness(0);
+            _sinceMoved = 2;
+        }
+        else
+        {
+            WindowStyle = WindowStyle.SingleBorderWindow;
+            WindowState = _beforeFull;
+            Whole.Margin = new Thickness(WindowState == WindowState.Maximized ? 8 : 0);
+            _sinceMoved = 0;
+        }
+        Restage();
+    }
+
+    /// <summary>F11 toggles fullscreen stage mode; left and right change the style; Escape puts the settings away or exits fullscreen.</summary>
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         _sinceMoved = 0;
-        if (e.Key == Key.Escape && Tune.IsChecked == true)
+        if (e.Key == Key.F11)
+        {
+            ToggleFullscreen();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && Tune.IsChecked == true)
         {
             Tune.IsChecked = false;
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && _fullscreen)
+        {
+            ToggleFullscreen();
             e.Handled = true;
         }
         else if (e.Key is Key.Left or Key.Right && !Panel.IsKeyboardFocusWithin)
