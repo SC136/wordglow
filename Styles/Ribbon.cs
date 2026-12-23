@@ -113,7 +113,7 @@ public sealed class RibbonStyle : LyricStyle
         // Place each word riding along the silk wave, gently tilted to the tangent.
         var face = Pick("Georgia, Segoe UI Variable Display", FontWeights.SemiBold, FontStyles.Italic);
         double size = Stage ? 66 : 46;
-        double gap = size * 0.38;
+        double gap = size * (Stage ? 0.38 : 0.5);
         var widths = line.Words.Select(word => Draw(word.Text, face, size).Width).ToList();
         double total = widths.Sum() + line.Words.Skip(1).Count(word => !word.Glued) * gap;
         double maxSpan = w - (Stage ? 110 : 60);
