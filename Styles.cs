@@ -250,7 +250,7 @@ public static class Looks
     static readonly HashSet<string> Families = new(Fonts.SystemFontFamilies.Select(family => family.Source), StringComparer.OrdinalIgnoreCase);   // first, because making the styles below reads it
 
     static readonly Func<LyricStyle>[] All =
-        [() => new FlowStyle(), () => new ElasticStyle(), () => new RansomStyle(), () => new NeonStyle(), () => new LedStyle(), () => new EditorialStyle(), () => new VinylStyle(), () => new ReelStyle(), () => new NightSkyStyle(), () => new BubbleStyle(), () => new TerminalStyle()];
+        [() => new FlowStyle(), () => new ElasticStyle(), () => new RansomStyle(), () => new NeonStyle(), () => new LedStyle(), () => new EditorialStyle(), () => new VinylStyle(), () => new ReelStyle(), () => new NightSkyStyle(), () => new BubbleStyle(), () => new TerminalStyle(), () => new RibbonStyle()];
 
     public static readonly string[] Names = [.. All.Select(make => make().Name)];
 
