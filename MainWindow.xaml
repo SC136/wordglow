@@ -436,12 +436,21 @@
 
             <StackPanel x:Name="Dock" Grid.Row="2" Margin="0,0,0,24">
                 <ScrollViewer x:Name="TileStrip" Margin="24,0" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" PanningMode="HorizontalOnly">
+                    <ScrollViewer.OpacityMask>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="Transparent" Offset="0"/>
+                            <GradientStop Color="Black" Offset="0.035"/>
+                            <GradientStop Color="Black" Offset="0.965"/>
+                            <GradientStop Color="Transparent" Offset="1"/>
+                        </LinearGradientBrush>
+                    </ScrollViewer.OpacityMask>
                     <StackPanel x:Name="Tiles" Orientation="Horizontal" Height="106" KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="Style"/>
                 </ScrollViewer>
                 <Grid Margin="28,20,28,0" MinHeight="52">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition/>
+                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
@@ -453,18 +462,25 @@
                     <Border x:Name="Art" Width="48" Height="48" CornerRadius="10" BorderBrush="#38FFFFFF" BorderThickness="1">
                         <TextBlock x:Name="Note" Text="&#xEC4F;" FontFamily="{StaticResource Icons}" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
-                    <StackPanel Grid.Column="1" Margin="14,0,24,0" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="1" Margin="14,0,18,0" VerticalAlignment="Center">
                         <DockPanel>
                             <TextBlock x:Name="SongTime" DockPanel.Dock="Right" FontSize="11.5" Foreground="#8FFFFFFF" VerticalAlignment="Bottom" Margin="12,0,0,1"/>
                             <TextBlock x:Name="SongTitle" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                         </DockPanel>
                         <TextBlock x:Name="SongDetail" Foreground="{StaticResource Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
-                        <Border x:Name="ProgressTrack" Height="2.5" CornerRadius="1.25" Background="#26FFFFFF" Margin="0,6,0,0" ClipToBounds="True" Visibility="Collapsed">
-                            <Border x:Name="ProgressFill" HorizontalAlignment="Left" CornerRadius="1.25" Background="White" Width="0"/>
-                        </Border>
+                        <Grid x:Name="ProgressHit" Height="10" Margin="0,2,0,0" Background="Transparent" Cursor="Hand" Visibility="Collapsed" ToolTip="Click to seek">
+                            <Border x:Name="ProgressTrack" Height="3" CornerRadius="1.5" Background="#26FFFFFF" VerticalAlignment="Center" ClipToBounds="True">
+                                <Border x:Name="ProgressFill" HorizontalAlignment="Left" CornerRadius="1.5" Background="White" Width="0"/>
+                            </Border>
+                        </Grid>
                     </StackPanel>
-                    <ToggleButton x:Name="ShowLyrics" Grid.Column="2" Style="{StaticResource Switch}" Content="Show on desktop" Margin="0,0,20,0" VerticalAlignment="Center"/>
-                    <ToggleButton x:Name="Tune" Grid.Column="3" Style="{StaticResource Pill}" VerticalAlignment="Center" AutomationProperties.Name="Tune">
+                    <StackPanel x:Name="Transport" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0" Visibility="Collapsed">
+                        <Button x:Name="PrevTrack" Style="{StaticResource Small}" Margin="0,0,4,0" Padding="9,0" Height="32" FontFamily="{StaticResource Icons}" FontWeight="Normal" Content="&#xE892;" ToolTip="Previous track" AutomationProperties.Name="Previous track"/>
+                        <Button x:Name="PlayPause" Style="{StaticResource Small}" Margin="0,0,4,0" Padding="11,0" Height="32" FontFamily="{StaticResource Icons}" FontWeight="Normal" Content="&#xE768;" ToolTip="Play / Pause" AutomationProperties.Name="Play or pause"/>
+                        <Button x:Name="NextTrack" Style="{StaticResource Small}" Margin="0" Padding="9,0" Height="32" FontFamily="{StaticResource Icons}" FontWeight="Normal" Content="&#xE893;" ToolTip="Next track" AutomationProperties.Name="Next track"/>
+                    </StackPanel>
+                    <ToggleButton x:Name="ShowLyrics" Grid.Column="3" Style="{StaticResource Switch}" Content="Show on desktop" Margin="0,0,20,0" VerticalAlignment="Center"/>
+                    <ToggleButton x:Name="Tune" Grid.Column="4" Style="{StaticResource Pill}" VerticalAlignment="Center" AutomationProperties.Name="Tune">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE9E9;" FontFamily="{StaticResource Icons}" FontSize="14" FontWeight="Normal" VerticalAlignment="Center" Margin="0,1,9,0"/>
                             <TextBlock Text="Tune"/>
@@ -586,15 +602,42 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Margin="0,0,4,0">
-                                <TextBlock Text="Accent" FontSize="11" Foreground="#99FFFFFF" Margin="2,0,0,2"/>
+                                <DockPanel Margin="2,0,0,2">
+                                    <Button x:Name="PickAccent" DockPanel.Dock="Right" Width="12" Height="12" Cursor="Hand" BorderThickness="0" ToolTip="Pick accent colour">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Ellipse x:Name="Dot" Fill="{TemplateBinding Background}" Stroke="#66FFFFFF" StrokeThickness="1"/>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                    <TextBlock Text="Accent" FontSize="11" Foreground="#99FFFFFF"/>
+                                </DockPanel>
                                 <TextBox x:Name="HexAccent" Height="26" Padding="6,2" FontSize="11.5" Foreground="White" Background="#26FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" VerticalContentAlignment="Center" CaretBrush="White" ToolTip="Custom accent hex (e.g. #FF55AA)"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Margin="2,0,2,0">
-                                <TextBlock Text="Second" FontSize="11" Foreground="#99FFFFFF" Margin="2,0,0,2"/>
+                                <DockPanel Margin="2,0,0,2">
+                                    <Button x:Name="PickSecond" DockPanel.Dock="Right" Width="12" Height="12" Cursor="Hand" BorderThickness="0" ToolTip="Pick secondary colour">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Ellipse Fill="{TemplateBinding Background}" Stroke="#66FFFFFF" StrokeThickness="1"/>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                    <TextBlock Text="Second" FontSize="11" Foreground="#99FFFFFF"/>
+                                </DockPanel>
                                 <TextBox x:Name="HexSecond" Height="26" Padding="6,2" FontSize="11.5" Foreground="White" Background="#26FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" VerticalContentAlignment="Center" CaretBrush="White" ToolTip="Custom secondary hex"/>
                             </StackPanel>
                             <StackPanel Grid.Column="2" Margin="4,0,4,0">
-                                <TextBlock Text="Text" FontSize="11" Foreground="#99FFFFFF" Margin="2,0,0,2"/>
+                                <DockPanel Margin="2,0,0,2">
+                                    <Button x:Name="PickText" DockPanel.Dock="Right" Width="12" Height="12" Cursor="Hand" BorderThickness="0" ToolTip="Pick text colour">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Ellipse Fill="{TemplateBinding Background}" Stroke="#66FFFFFF" StrokeThickness="1"/>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                    <TextBlock Text="Text" FontSize="11" Foreground="#99FFFFFF"/>
+                                </DockPanel>
                                 <TextBox x:Name="HexText" Height="26" Padding="6,2" FontSize="11.5" Foreground="White" Background="#26FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" VerticalContentAlignment="Center" CaretBrush="White" ToolTip="Custom text hex"/>
                             </StackPanel>
                             <Button x:Name="ResetHex" Grid.Column="3" Style="{StaticResource Small}" Content="Reset" Height="26" VerticalAlignment="Bottom" Margin="2,0,0,0" ToolTip="Clear custom colours"/>

@@ -474,6 +474,11 @@ sealed class Controller
         Changed?.Invoke();
     }
 
+    internal Task TogglePlayPauseAsync() => _media.TogglePlayPauseAsync();
+    internal Task NextTrackAsync() => _media.NextAsync();
+    internal Task PreviousTrackAsync() => _media.PreviousAsync();
+    internal Task SeekAsync(double seconds) => _media.SeekAsync(seconds);
+
     void SetStatus(Found found, string state)
     {
         Status = found;

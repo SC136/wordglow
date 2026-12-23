@@ -100,6 +100,18 @@ public partial class MainWindow : Window
         Sooner.Click += (_, _) => _app.Nudge(0.1);
         Later.Click += (_, _) => _app.Nudge(-0.1);
         OnTime.Click += (_, _) => _app.Nudge(-_app.Offset);
+        PrevTrack.Click += (_, _) => _ = _app.PreviousTrackAsync();
+        PlayPause.Click += (_, _) => _ = _app.TogglePlayPauseAsync();
+        NextTrack.Click += (_, _) => _ = _app.NextTrackAsync();
+        ProgressHit.MouseLeftButtonDown += (_, e) =>
+        {
+            if (_app.Playing is not { Duration: > 0 } song || ProgressTrack.ActualWidth <= 0) return;
+            double frac = Math.Clamp(e.GetPosition(ProgressTrack).X / ProgressTrack.ActualWidth, 0, 1);
+            _ = _app.SeekAsync(song.Duration * frac);
+        };
+        PickAccent.Click += (_, _) => PickColour("accent");
+        PickSecond.Click += (_, _) => PickColour("second");
+        PickText.Click += (_, _) => PickColour("text");
         Tune.Checked += (_, _) => Slide(open: true);
         Tune.Unchecked += (_, _) => Slide(open: false);
         foreach (string face in Looks.Faces.Prepend("")) Faces.Children.Add(Face(face));
@@ -229,6 +241,11 @@ public partial class MainWindow : Window
         Art.Background = _app.CoverPicture is { } picture ? new ImageBrush(picture) { Stretch = Stretch.UniformToFill } : Blend(look.Colours);
         ArtGlow.Color = look.Colours.Accent;
         ProgressFill.Background = new SolidColorBrush(look.Colours.Accent);
+        PickAccent.Background = new SolidColorBrush(look.Colours.Accent);
+        PickSecond.Background = new SolidColorBrush(look.Colours.Second);
+        PickText.Background = new SolidColorBrush(look.Colours.Text);
+        Transport.Visibility = song is null ? Visibility.Collapsed : Visibility.Visible;
+        PlayPause.Content = song is { Playing: true } ? "\uE769" : "\uE768";
         Note.Visibility = _app.CoverPicture is null ? Visibility.Visible : Visibility.Collapsed;
 
         // Diagnostics status dot & metadata.
@@ -347,12 +364,12 @@ public partial class MainWindow : Window
     {
         if (_app.Playing is not { Duration: > 0 } song)
         {
-            if (ProgressTrack.Visibility != Visibility.Collapsed) ProgressTrack.Visibility = Visibility.Collapsed;
+            if (ProgressHit.Visibility != Visibility.Collapsed) ProgressHit.Visibility = Visibility.Collapsed;
             if (SongTime.Text.Length > 0) SongTime.Text = "";
             return;
         }
         double pos = Math.Clamp(_app.Position, 0, song.Duration);
-        if (ProgressTrack.Visibility != Visibility.Visible) ProgressTrack.Visibility = Visibility.Visible;
+        if (ProgressHit.Visibility != Visibility.Visible) ProgressHit.Visibility = Visibility.Visible;
         double width = ProgressTrack.ActualWidth * (pos / song.Duration);
         if (double.IsNaN(ProgressFill.Width) || Math.Abs(width - ProgressFill.Width) >= 0.5) ProgressFill.Width = width;
         string clock = $"{ClockText(pos)} / {ClockText(song.Duration)}";
@@ -424,6 +441,26 @@ public partial class MainWindow : Window
         stage.Step(line, pose, 0.5);
         button.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.35)));
         return new Tile(button, stage, line, pose);
+    }
+
+    void PickColour(string slot)
+    {
+        string current = slot switch { "accent" => _app.Settings.CustomAccent, "second" => _app.Settings.CustomSecond, _ => _app.Settings.CustomText };
+        var fallback = _stage.Look?.Colours ?? Looks.Make(_app.Settings.Style).Own;
+        Color initial = Controller.TryHex(current, out var c) ? c : slot switch { "accent" => fallback.Accent, "second" => fallback.Second, _ => fallback.Text };
+        using var dialog = new System.Windows.Forms.ColorDialog
+        {
+            FullOpen = true,
+            Color = System.Drawing.Color.FromArgb(initial.R, initial.G, initial.B),
+        };
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+        string hex = $"#{dialog.Color.R:X2}{dialog.Color.G:X2}{dialog.Color.B:X2}";
+        _app.Change(slot switch
+        {
+            "accent" => _app.Settings with { CustomAccent = hex },
+            "second" => _app.Settings with { CustomSecond = hex },
+            _ => _app.Settings with { CustomText = hex },
+        });
     }
 
     void ApplyHex()
