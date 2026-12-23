@@ -12,6 +12,7 @@ public sealed class NeonStyle : LyricStyle
     {
         public required Word Word;
         public required UIElement[] Lit;
+        public required UIElement Wash;
         public required double Seed;
     }
 
@@ -20,7 +21,6 @@ public sealed class NeonStyle : LyricStyle
         public required int Index;
         public readonly Canvas Panel = new();
         public readonly List<Tube> Tubes = [];
-        public UIElement? Wall;
         public double Age, Gone = -1;
     }
 
@@ -66,16 +66,15 @@ public sealed class NeonStyle : LyricStyle
     static void Show(Sign sign, double t)
     {
         double off = sign.Gone < 0 ? 1 : Stutter(0.34 - sign.Gone, 0.4);   // the power dips and dies
-        double lit = 0;
         foreach (var tube in sign.Tubes)
         {
             double since = t - tube.Word.Start + 0.05;
+            double surge = since is > 0 and < 0.14 ? 1 + 0.25 * Math.Exp(-since / 0.04) : 1;
             double on = since <= 0 ? 0 : Stutter(since, tube.Seed) * (1 - 0.05 * Math.Pow(Math.Sin(t * 37 + tube.Seed * 60), 8)) * off;   // then a faint mains hum
-            foreach (var layer in tube.Lit) layer.Opacity = on;
-            lit += on / sign.Tubes.Count;
+            foreach (var layer in tube.Lit) layer.Opacity = Math.Min(1, on * surge);
+            tube.Wash.Opacity = on;
         }
         sign.Panel.Opacity = Smooth(sign.Age / 0.25) * (sign.Gone < 0 ? 1 : 1 - Smooth((sign.Gone - 0.14) / 0.2));
-        if (sign.Wall is not null) sign.Wall.Opacity = lit;
     }
 
     /// <summary>How bright a tube is this long after the switch: a flash, a dropout, another flash, then steady.</summary>
@@ -102,32 +101,47 @@ public sealed class NeonStyle : LyricStyle
 
             double height = rows.Count * row;
             double top = Place == Place.Top ? 22 : Place == Place.Bottom ? Room.Height - height - 22 : (Room.Height - height) / 2;
-            double widest = 0;
+            var washes = new Canvas();
+            var rails = new Canvas();
             for (int r = 0; r < rows.Count; r++)
             {
                 var across = Across(words, widths, rows[r], gap);
-                widest = Math.Max(widest, -2 * across.Min());
+                double rowWidth = -2 * across.Min(), baseline = top + r * row + size * 0.78;
+                // Subtle horizontal mounting bars behind each row on the stage give the glass tubes physical depth.
+                if (Place == Place.Stage)
+                {
+                    double railW = rowWidth + size * 0.45, railX = Room.Width / 2 - railW / 2;
+                    foreach (double dy in new[] { -size * 0.42, -size * 0.16 })
+                    {
+                        var bar = new Rectangle { Width = railW, Height = Math.Max(2, size * 0.032), RadiusX = 1.5, RadiusY = 1.5, Fill = Solid(Color.FromArgb(0x5A, 0x05, 0x04, 0x08)) };
+                        Put(rails, bar, railX, baseline + dy);
+                    }
+                }
                 for (int i = 0; i < rows[r].Count; i++)
                 {
                     int w = rows[r].From + i;
-                    var (dark, lit) = Bend(set[w].Shape, size, w == star ? Colours.Second : Colours.Accent);
+                    Color gas = w == star ? Colours.Second : Colours.Accent;
+                    var (dark, lit) = Bend(set[w].Shape, size, gas);
                     var sheet = new Canvas();
                     foreach (var layer in dark.Concat(lit)) sheet.Children.Add(layer);
-                    Put(sign.Panel, sheet, Room.Width / 2 + across[i], top + r * row + size * 0.78);
-                    sign.Tubes.Add(new Tube { Word = words[w], Lit = lit, Seed = random.NextDouble() });
+                    double wx = Room.Width / 2 + across[i];
+                    Put(sign.Panel, sheet, wx, baseline);
+
+                    // Per-word gas-colored wall wash so stressed words cast their own light onto the wall.
+                    double washW = widths[w] + (Place == Place.Stage ? size * 2.5 : size * 1.4);
+                    double washH = size * (Place == Place.Stage ? 2.5 : 1.7);
+                    double strength = Place == Place.Stage ? 0.34 : 0.18;
+                    var wash = new Ellipse
+                    {
+                        Width = washW, Height = washH, Opacity = 0,
+                        Fill = new RadialGradientBrush([new GradientStop(Palette.Fade(gas, strength), 0), new GradientStop(Palette.Fade(gas, strength * 0.35), 0.45), new GradientStop(Palette.Fade(gas, 0), 1)]),
+                    };
+                    Put(washes, wash, wx + widths[w] / 2 - washW / 2, baseline - size * 0.34 - washH / 2);
+                    sign.Tubes.Add(new Tube { Word = words[w], Lit = lit, Wash = wash, Seed = random.NextDouble() });
                 }
             }
-            // The light it throws on the wall behind.
-            var glow = Colours.Accent;
-            var wall = new Ellipse
-            {
-                Width = Place == Place.Stage ? widest + 420 : Room.Width, Height = Place == Place.Stage ? height + 300 : Room.Height, Opacity = Place == Place.Stage ? 0.5 : 0.24,
-                Fill = new RadialGradientBrush([new GradientStop(Palette.Fade(glow, 0.75), 0), new GradientStop(Palette.Fade(glow, 0.22), 0.5), new GradientStop(Palette.Fade(glow, 0), 1)]),
-            };
-            Canvas.SetLeft(wall, (Room.Width - wall.Width) / 2);
-            Canvas.SetTop(wall, (Room.Height - wall.Height) / 2);
-            sign.Wall = new Canvas { Children = { wall } };
-            sign.Panel.Children.Insert(0, sign.Wall);
+            sign.Panel.Children.Insert(0, rails);
+            sign.Panel.Children.Insert(0, washes);
             return sign;
         }
     }
