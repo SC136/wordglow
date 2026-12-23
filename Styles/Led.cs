@@ -144,11 +144,15 @@ public sealed class LedStyle : LyricStyle
                 static int Channel(float c, float lit, float white) => Math.Clamp((int)(24 + (c - 24) * lit + (255 - c) * white), 0, 255);
                 _pixels[to] = Channel(r, lit, white) << 16 | Channel(g, lit, white) << 8 | Channel(b, lit, white);
 
-                // The glow round the lamps. Colour with zero alpha adds light instead of covering.
-                float glow = 4 * v + 2 * (lamps[at - 1] + lamps[at + 1] + lamps[at - stride] + lamps[at + stride])
-                    + lamps[at - stride - 1] + lamps[at - stride + 1] + lamps[at + stride - 1] + lamps[at + stride + 1];
-                glow = Math.Clamp(glow / 16 - 0.25f, 0, 1) * 0.34f;
-                _soft[to] = (int)(r * glow) << 16 | (int)(g * glow) << 8 | (int)(b * glow);
+                // The glow round the lamps, combining a tight inner core with a softer wider scatter.
+                // Colour with zero alpha adds light instead of covering.
+                float ring1 = lamps[at - 1] + lamps[at + 1] + lamps[at - stride] + lamps[at + stride];
+                float diag1 = lamps[at - stride - 1] + lamps[at - stride + 1] + lamps[at + stride - 1] + lamps[at + stride + 1];
+                float ring2 = (x > 1 ? lamps[at - 2] : 0) + (x + 2 < _columns ? lamps[at + 2] : 0)
+                    + (y > 1 ? lamps[at - 2 * stride] : 0) + (y + 2 < _rows ? lamps[at + 2 * stride] : 0);
+                float glow = (4 * v + 2 * ring1 + diag1) / 16 + ring2 / 22;
+                glow = Math.Clamp(glow - 0.22f, 0, 1.15f) * (0.36f + 0.08f * (float)Pulse);
+                _soft[to] = Math.Min(255, (int)(r * glow)) << 16 | Math.Min(255, (int)(g * glow)) << 8 | Math.Min(255, (int)(b * glow));
             }
         }
         var area = new Int32Rect(0, 0, _columns, _rows);
