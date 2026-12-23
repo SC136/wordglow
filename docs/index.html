@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WordGlow: lyrics that light up your Windows desktop</title>
+<meta name="description" content="A free, open-source Windows app that follows the song you're playing and sets every word moving on your desktop, in nine styles.">
+<meta name="theme-color" content="#000000">
+<link rel="canonical" href="https://sc.is-a.dev/wordglow/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sc.is-a.dev/wordglow/">
+<meta property="og:title" content="WordGlow: lyrics that light up your Windows desktop">
+<meta property="og:description" content="A free, open-source Windows app that sets every word moving as it’s sung, in nine styles.">
+<meta property="og:image" content="https://sc.is-a.dev/wordglow/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="stage.js">
+<link rel="modulepreload" href="glyphs.js">
+<link rel="modulepreload" href="song.js">
+<link rel="stylesheet" href="site.css">
+<script type="module" src="site.js"></script>
+<noscript><style>
+  .dock, .glass, .screen, .shelf, .rim, .wall canvas, .stretch canvas { display: none; }
+  .hero { min-height: 70svh; } .desk, .pin { height: auto; position: static; overflow: visible; }
+  .pin .say { position: static; opacity: 1; visibility: visible; transform: none; translate: none; width: auto; padding: 32px var(--side); }
+  .wall figure { height: auto; } .stretch { height: auto; padding: 0 var(--side); font-size: 16vw; font-weight: 800; }
+  .stretch::before { content: 'Download'; }
+</style></noscript>
+</head>
+<body>
+<a class="skip" href="#desktop">Skip the preview</a>
+
+<header class="bar">
+  <a class="brand" href="#top"><img src="icon.png" width="30" height="30" alt="">WordGlow</a>
+  <nav aria-label="Page">
+    <a href="#styles">Styles</a>
+    <a href="#facts">Good to know</a>
+    <a href="https://github.com/SC136/wordglow">GitHub</a>
+  </nav>
+  <button class="mini" type="button" data-sound aria-label="Play the song" hidden><i class="bars" aria-hidden="true"><b></b><b></b><b></b><b></b></i></button>
+  <a class="get" href="https://github.com/SC136/wordglow/releases/latest">Download</a>
+</header>
+
+<main id="top">
+
+<section class="hero" data-glow="0">
+  <canvas id="stage" role="img" aria-label="A preview of WordGlow: the words of a song light up one by one, in one style after another."></canvas>
+  <div class="front">
+    <h1>Lyrics that light up your Windows desktop</h1>
+    <div class="lead">
+      <p>WordGlow follows what you play in Spotify, Apple Music or a browser, and sets every word moving as it’s sung. Free and open source.</p>
+      <div class="actions">
+        <a class="big" href="https://github.com/SC136/wordglow/releases/latest">Download for Windows</a>
+        <button class="big glass" type="button" data-sound><i class="bars" aria-hidden="true"><b></b><b></b><b></b><b></b></i><span>Play<span class="more"> with sound</span></span></button>
+      </div>
+    </div>
+    <div class="dock" role="group" aria-label="Styles to preview">
+      <button type="button" data-style="" aria-pressed="true"><span>All nine</span></button>
+    </div>
+  </div>
+</section>
+
+<section class="desk" id="desktop" data-glow="0" aria-label="On your desktop">
+  <div class="pin">
+    <div class="screen" aria-hidden="true">
+      <canvas class="paper"></canvas>
+      <div class="windows">
+        <article class="win notes">
+          <header><span>Weekend.txt</span><svg viewBox="0 0 46 10" aria-hidden="true"><path d="M0 5h9M18.5.5h9v9h-9zM37 .5l9 9M46 .5l-9 9"/></svg></header>
+          <div><p><b>Saturday</b></p><p>Fix the kitchen tap before Mum notices</p><p>New inner tube for the bike</p><p>Pick up the cake at 4, not 5</p><p><b>Sunday</b></p><p>Finish the slides</p><p>Do nothing for at least two hours</p><p>Water the plants, even the ugly one</p></div>
+        </article>
+        <article class="win mail">
+          <header><span>Inbox</span><svg viewBox="0 0 46 10" aria-hidden="true"><path d="M0 5h9M18.5.5h9v9h-9zM37 .5l9 9M46 .5l-9 9"/></svg></header>
+          <div><p><b>Priya</b><span>Photos from the lake, finally</span><time>14:02</time></p><p><b>Library</b><span>Two books are due on Thursday</span><time>12:40</time></p><p><b>Tom</b><span>Re: Re: Re: who has the tent?</span><time>11:15</time></p><p><b>Dentist</b><span>See you on the 9th at 8:30</span><time>09:48</time></p><p><b>Ana</b><span>You have to hear this one</span><time>09:03</time></p></div>
+        </article>
+        <article class="win player">
+          <img src="covers/blob.webp" alt="" width="560" height="560">
+          <div><b data-title>Soft Landing</b><span data-artist>Velvet Abacus</span><div class="time"><i></i></div></div>
+        </article>
+      </div>
+      <canvas class="words"></canvas>
+      <div class="taskbar"><i></i><i></i><i></i><i></i><i></i><time>14:07</time></div>
+      <svg class="hand" viewBox="0 0 24 24" width="24" height="24"><path d="M4 2l15 12.2-7 .9 4 7.2-2.9 1.5-3.8-7.3L4 21.500z" fill="#fff" stroke="#000" stroke-width="1.300" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="say" data-step="1">
+      <h2>It plays over whatever you’re doing</h2>
+      <p>The lyrics float above your windows, at the top, middle or bottom of the screen. Clicks go straight through them, so you can keep working underneath.</p>
+    </div>
+    <div class="say" data-step="2">
+      <h2>The album cover becomes your wallpaper</h2>
+      <p>While a song plays, its cover fills the desktop behind ribbed glass, and the lyrics take its colours. Your own wallpaper comes back when the music stops.</p>
+    </div>
+    <div class="say" data-step="3">
+      <h2>And the edges glow with the bass</h2>
+      <p>Look at the edges of this page: the app does that to your whole screen. It takes the beat from what your PC is playing, never from the microphone, and saves nothing.</p>
+    </div>
+    <div class="shelf" role="group" aria-label="Album covers to try">
+      <button type="button" data-cover="blob" aria-pressed="true"><img src="covers/blob.webp" alt="Soft Landing by Velvet Abacus" width="560" height="560"></button>
+      <button type="button" data-cover="bus" aria-pressed="false"><img src="covers/bus.webp" alt="Last bus, front seat by Tin Meridian" width="560" height="560"></button>
+      <button type="button" data-cover="lemon" aria-pressed="false"><img src="covers/lemon.webp" alt="Lemon Weather by Ninth Umbrella" width="560" height="560"></button>
+      <button type="button" data-cover="tide" aria-pressed="false"><img src="covers/tide.webp" alt="Undertow by Kettle Moth" width="560" height="560"></button>
+      <button type="button" data-cover="bloom" aria-pressed="false"><img src="covers/bloom.webp" alt="Static Garden" width="560" height="560"></button>
+      <button type="button" data-cover="red" aria-pressed="false"><img src="covers/red.webp" alt="Encore by Postcards to Jupiter" width="560" height="560"></button>
+      <label class="own"><input type="file" accept="image/*"><span>Try a cover of yours</span></label>
+    </div>
+  </div>
+</section>
+
+<section class="styles" id="styles" data-glow=".3">
+  <div class="title">
+    <h2>Nine styles</h2>
+    <p>Each has its own lettering and its own way of moving. Let it wear its own colours, or the album cover’s.</p>
+  </div>
+  <div class="wall">
+    <figure data-style="elastic" style="--span: 7"><canvas aria-hidden="true"></canvas><figcaption><b>Elastic</b> The row being sung swells and squeezes the others.</figcaption></figure>
+    <figure data-style="ransom" style="--span: 5"><canvas aria-hidden="true"></canvas><figcaption><b>Ransom</b> Letters cut from magazines, slapped down as they’re sung. When the line ends, the glue gives.</figcaption></figure>
+    <figure data-style="flow" style="--span: 12"><canvas aria-hidden="true"></canvas><figcaption><b>Flow</b> Lines glide through soft focus, and light crosses every word.</figcaption></figure>
+    <figure data-style="neon" style="--span: 5"><canvas aria-hidden="true"></canvas><figcaption><b>Neon</b> A dark sign that stutters alight, word by word.</figcaption></figure>
+    <figure data-style="editorial" style="--span: 7"><canvas aria-hidden="true"></canvas><figcaption><b>Editorial</b> Big italics and tiny type, each letter easing into focus.</figcaption></figure>
+    <figure data-style="led" style="--span: 12"><canvas aria-hidden="true"></canvas><figcaption><b>LED</b> A station board. Every word sends a ripple out through the lamps.</figcaption></figure>
+    <figure data-style="vinyl" style="--span: 7"><canvas aria-hidden="true"></canvas><figcaption><b>Vinyl</b> The words ride round the rim of a record.</figcaption></figure>
+    <figure data-style="reel" style="--span: 5"><canvas aria-hidden="true"></canvas><figcaption><b>Reel</b> Type on a turning drum, with a picture for words like rain, fire and home.</figcaption></figure>
+    <figure data-style="sky" style="--span: 12"><canvas aria-hidden="true"></canvas><figcaption><b>Night Sky</b> A spark draws every line as a constellation.</figcaption></figure>
+  </div>
+</section>
+
+<section class="facts" id="facts" data-glow=".22">
+  <h2>Good to know</h2>
+  <dl>
+    <div><dt>Which players does it follow?</dt><dd>Spotify, Apple Music, a browser, or any other player that shows up in Windows’ media controls. You don’t need an account or a key.</dd></div>
+    <div><dt>Where do the lyrics come from?</dt><dd><a href="https://lrclib.net">LRCLIB</a>, a free community database. To find a song there, WordGlow sends it the title, artist, album and length of whatever is playing, videos included.</dd></div>
+    <div><dt>Is every word exactly on time?</dt><dd>Not always. Most lyrics there only have a time for each line, and WordGlow estimates the words in between, so one can light up a little early or late. You can shift the timing.</dd></div>
+    <div><dt>What can I change?</dt><dd>The style, size, typeface, colours, position and timing, and whether you want the wallpaper and the glow.</dd></div>
+    <div><dt>What does it run on?</dt><dd>64-bit Windows 10, version 2004 or later, and Windows 11, with nothing else to install. So far it has only been tested on Windows 11. It uses about 500 to 800 MB of memory with its window open.</dd></div>
+    <div><dt>What does it cost?</dt><dd>Nothing. It’s free software under the GPL-3.0: use it, read <a href="https://github.com/SC136/wordglow">the code</a>, change it, share it.</dd></div>
+  </dl>
+</section>
+
+<section class="end" id="download" data-glow="1">
+  <a class="stretch" href="https://github.com/SC136/wordglow/releases/latest" aria-label="Download WordGlow for Windows"><canvas></canvas></a>
+  <div class="how">
+    <p>It’s a 75 MB zip. Unpack it and open <b>WordGlow.exe</b>.</p>
+    <p>Windows may warn you the first time, because the app isn’t code-signed. To go on, choose <b>More info</b>, then <b>Run anyway</b>.</p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <p>© 2026 SC136. WordGlow is free software under the <a href="https://github.com/SC136/wordglow/blob/main/LICENSE">GPL-3.0</a>.</p>
+  <p>The song and the album covers on this page were made for it. The song was made with AI, in Google Flow Music. WordGlow has nothing to do with Spotify, Apple or Microsoft. <a href="fonts.txt">Font licences</a></p>
+</footer>
+
+<canvas class="rim" aria-hidden="true"></canvas>
+</body>
+</html>
