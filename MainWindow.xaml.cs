@@ -161,6 +161,8 @@ public partial class MainWindow : Window
         SongDetail.Text = song is null ? "Play a song in Spotify, Apple Music or a browser. These lyrics are a sample."
             : string.Join("  ·  ", new[] { song.Artist, _app.Status == Controller.Found.Synced ? "" : _app.State }.Where(part => part.Length > 0));
         Art.Background = _app.CoverPicture is { } picture ? new ImageBrush(picture) { Stretch = Stretch.UniformToFill } : Blend(look.Colours);
+        ArtGlow.Color = look.Colours.Accent;
+        ProgressFill.Background = new SolidColorBrush(look.Colours.Accent);
         Note.Visibility = _app.CoverPicture is null ? Visibility.Visible : Visibility.Collapsed;
 
         if (_staged is not null && _staged != Looking()) Restage();
@@ -230,7 +232,8 @@ public partial class MainWindow : Window
             if (_lines is not null) { Restage(); _miniatured = null; Mirror(); }
             _lines = lines;
         }
-        _stage.Step(_app.Above ? null : lines, t, dt);
+        _stage.Step(_app.Above ? null : lines, t, dt, _app.Settings.Glow ? _app.Beat(0) : 0);
+        UpdateProgress();
         if (Panel.Visibility == Visibility.Visible) _miniature.Step(lines, t, dt);
         foreach (var tile in _tiles.Values) Preview(tile, dt);
 
@@ -241,6 +244,26 @@ public partial class MainWindow : Window
         if (shown == _shown) return;
         Controls.Opacity = _shown = shown;
         Cursor = shown == 0 ? Cursors.None : null;
+    }
+
+    void UpdateProgress()
+    {
+        if (_app.Playing is not { Duration: > 0 } song)
+        {
+            ProgressTrack.Visibility = Visibility.Collapsed;
+            SongTime.Text = "";
+            return;
+        }
+        double pos = Math.Clamp(_app.Position, 0, song.Duration);
+        ProgressTrack.Visibility = Visibility.Visible;
+        ProgressFill.Width = ProgressTrack.ActualWidth * (pos / song.Duration);
+        SongTime.Text = $"{ClockText(pos)} / {ClockText(song.Duration)}";
+    }
+
+    static string ClockText(double seconds)
+    {
+        var span = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return span.TotalHours >= 1 ? $"{(int)span.TotalHours}:{span.Minutes:D2}:{span.Seconds:D2}" : $"{span.Minutes}:{span.Seconds:D2}";
     }
 
     /// <summary>Whether the lyrics here can be read: no other window covers more than a quarter of where they go.</summary>

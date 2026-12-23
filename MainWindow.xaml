@@ -438,19 +438,28 @@
                 <Viewbox Margin="22,0" MaxWidth="1500">
                     <UniformGrid x:Name="Tiles" Columns="9" Width="1460" Height="98" KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="Style"/>
                 </Viewbox>
-                <Grid Margin="28,20,28,0" Height="48">
+                <Grid Margin="28,20,28,0" MinHeight="52">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="Art" Width="48" Height="48" CornerRadius="10">
+                    <Border x:Name="Art" Width="48" Height="48" CornerRadius="10" BorderBrush="#38FFFFFF" BorderThickness="1">
+                        <Border.Effect>
+                            <DropShadowEffect x:Name="ArtGlow" BlurRadius="22" ShadowDepth="0" Opacity="0.48" Color="#FF7FA2FF"/>
+                        </Border.Effect>
                         <TextBlock x:Name="Note" Text="&#xEC4F;" FontFamily="{StaticResource Icons}" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Grid.Column="1" Margin="14,0,24,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="SongTitle" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <DockPanel>
+                            <TextBlock x:Name="SongTime" DockPanel.Dock="Right" FontSize="11.5" Foreground="#8FFFFFFF" VerticalAlignment="Bottom" Margin="12,0,0,1"/>
+                            <TextBlock x:Name="SongTitle" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
                         <TextBlock x:Name="SongDetail" Foreground="{StaticResource Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+                        <Border x:Name="ProgressTrack" Height="2.5" CornerRadius="1.25" Background="#26FFFFFF" Margin="0,6,0,0" ClipToBounds="True" Visibility="Collapsed">
+                            <Border x:Name="ProgressFill" HorizontalAlignment="Left" CornerRadius="1.25" Background="White" Width="0"/>
+                        </Border>
                     </StackPanel>
                     <ToggleButton x:Name="ShowLyrics" Grid.Column="2" Style="{StaticResource Switch}" Content="Show on desktop" Margin="0,0,20,0" VerticalAlignment="Center"/>
                     <ToggleButton x:Name="Tune" Grid.Column="3" Style="{StaticResource Pill}" VerticalAlignment="Center" AutomationProperties.Name="Tune">
@@ -468,7 +477,18 @@
                     <TranslateTransform x:Name="PanelRise"/>
                 </Grid.RenderTransform>
                 <Border x:Name="PanelGlass" CornerRadius="22"/>
-                <Border CornerRadius="22" Background="#9E0B0B0E" BorderBrush="#24FFFFFF" BorderThickness="1"/>
+                <Border CornerRadius="22" Background="#9E0B0B0E" BorderThickness="1">
+                    <Border.BorderBrush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#4DFFFFFF" Offset="0"/>
+                            <GradientStop Color="#1AFFFFFF" Offset="0.45"/>
+                            <GradientStop Color="#2BFFFFFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.BorderBrush>
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.45" Color="Black"/>
+                    </Border.Effect>
+                </Border>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,4">
                     <ScrollViewer.Template>
                         <ControlTemplate TargetType="ScrollViewer">
