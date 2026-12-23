@@ -388,11 +388,33 @@ sealed class Controller
     /// <summary>Copies the settings and the song's colours onto a style.</summary>
     internal LyricStyle Configure(LyricStyle look)
     {
-        look.Colours = _settings.Colours.Length > 0 ? Looks.Make(_settings.Colours).Own : Cover ?? look.Own;
+        var palette = _settings.Colours.Length > 0 ? Looks.Make(_settings.Colours).Own : Cover ?? look.Own;
+        if (TryHex(_settings.CustomAccent, out var accent)) palette = palette with { Accent = accent };
+        if (TryHex(_settings.CustomSecond, out var second)) palette = palette with { Second = second };
+        if (TryHex(_settings.CustomText, out var text)) palette = palette with { Text = text };
+        look.Colours = palette;
         look.Art = _settings.Colours.Length > 0 ? null : CoverPicture;
         look.Face = Looks.Faces.Contains(_settings.Font) ? _settings.Font : "";
         look.Place = _settings.Place;
         return look;
+    }
+
+    internal static bool TryHex(string value, out System.Windows.Media.Color color)
+    {
+        color = default;
+        string s = value.Trim();
+        if (s.Length == 0) return false;
+        if (!s.StartsWith('#')) s = "#" + s;
+        if (s.Length is not (4 or 7 or 9)) return false;
+        try
+        {
+            color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(s);
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 
     void Recolour(Palette? cover, BitmapSource? picture)

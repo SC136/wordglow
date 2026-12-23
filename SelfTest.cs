@@ -128,6 +128,9 @@ static class SelfTest
             }
         Check(clashes == 0, $"Night Sky keeps its words on screen and off each other{(clashes > 0 ? $" ({clashes} of 560 don't)" : "")}");
         Check(Lrc.ContainsWordTags("[00:05.00]<00:05.00>One <00:05.40>two") && !Lrc.ContainsWordTags("[00:05.00]One two"), "detects enhanced word-timed LRC tags");
+        Check(Controller.TryHex("#FF55AA", out var parsedHex) && parsedHex == Color.FromRgb(0xFF, 0x55, 0xAA)
+            && Controller.TryHex("00ffcc", out var bareHex) && bareHex == Color.FromRgb(0x00, 0xFF, 0xCC)
+            && !Controller.TryHex("#ZZZ", out _) && !Controller.TryHex("12345", out _), "parses valid hex colours and rejects malformed input");
         string testDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "WordGlowTest-" + Guid.NewGuid().ToString("N"));
         try
         {

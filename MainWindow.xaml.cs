@@ -37,8 +37,8 @@ public partial class MainWindow : Window
     double _titledAt, _sinceMoved, _shown = 1, _copiedUntil;
     bool _fullscreen;
     WindowState _beforeFull = WindowState.Normal;
-    (string, string, string, Palette?)? _staged;   // the look on stage: style, font, colours, cover
-    (string, string, string, Palette?, double, Place, bool, bool)? _miniatured;
+    (string, string, string, string, string, string, Palette?)? _staged;   // the look on stage: style, font, colours, custom hex, cover
+    (string, string, string, Palette?, double, Place, bool, bool, string, string, string)? _miniatured;
     Point _mouse;
     TimeSpan _lastFrame;
 
@@ -70,6 +70,23 @@ public partial class MainWindow : Window
         KeepAwake.Unchecked += (_, _) => _app.Change(_app.Settings with { KeepAwake = false });
         AppGlow.Checked += (_, _) => _app.Change(_app.Settings with { BorderGlow = true });
         AppGlow.Unchecked += (_, _) => _app.Change(_app.Settings with { BorderGlow = false });
+        GlowStrength.Value = app.Settings.BorderGlowStrength;
+        GlowStrength.ValueChanged += (_, e) => _app.Change(_app.Settings with { BorderGlowStrength = Math.Round(e.NewValue, 2) });
+        HexAccent.TextChanged += (_, _) => ApplyHex();
+        HexSecond.TextChanged += (_, _) => ApplyHex();
+        HexText.TextChanged += (_, _) => ApplyHex();
+        ResetHex.Click += (_, _) =>
+        {
+            HexAccent.Text = HexSecond.Text = HexText.Text = "";
+            _app.Change(_app.Settings with { CustomAccent = "", CustomSecond = "", CustomText = "" });
+        };
+        ImportLrc.Click += (_, _) => BrowseLrc();
+        ClearCache.Click += (_, _) =>
+        {
+            int removed = _app.ClearLyricsCache();
+            SongDetail.Text = $"Cleared {removed} cached lyric file{(removed == 1 ? "" : "s")}";
+            _copiedUntil = _clock.Elapsed.TotalSeconds + 2.2;
+        };
         BuildScreenPicker();
         TextSize.Value = app.Settings.Size;
         TextSize.ValueChanged += (_, e) => _app.Change(_app.Settings with { Size = Math.Round(e.NewValue, 2) });
@@ -170,7 +187,14 @@ public partial class MainWindow : Window
         EdgeGlow.IsChecked = settings.Glow;
         KeepAwake.IsChecked = settings.KeepAwake;
         AppGlow.IsChecked = settings.BorderGlow;
+        GlowStrength.Value = settings.BorderGlowStrength;
+        GlowValue.Text = $"{Math.Round(settings.BorderGlowStrength * 100)}%";
+        GlowRow.Visibility = settings.BorderGlow ? Visibility.Visible : Visibility.Collapsed;
         _rim.Visibility = settings.BorderGlow ? Visibility.Visible : Visibility.Collapsed;
+        if (!HexAccent.IsKeyboardFocused && HexAccent.Text != settings.CustomAccent) HexAccent.Text = settings.CustomAccent;
+        if (!HexSecond.IsKeyboardFocused && HexSecond.Text != settings.CustomSecond) HexSecond.Text = settings.CustomSecond;
+        if (!HexText.IsKeyboardFocused && HexText.Text != settings.CustomText) HexText.Text = settings.CustomText;
+        ResetHex.IsEnabled = settings.CustomAccent.Length > 0 || settings.CustomSecond.Length > 0 || settings.CustomText.Length > 0;
         foreach (RadioButton screenBtn in ScreenPicker.Children) screenBtn.IsChecked = (string)screenBtn.DataContext == settings.Screen;
         foreach (var (name, tile) in _tiles) tile.Button.IsChecked = name == settings.Style;
         foreach (RadioButton face in Faces.Children) face.IsChecked = (string)face.DataContext == settings.Font;
@@ -196,11 +220,26 @@ public partial class MainWindow : Window
         ProgressFill.Background = new SolidColorBrush(look.Colours.Accent);
         Note.Visibility = _app.CoverPicture is null ? Visibility.Visible : Visibility.Collapsed;
 
+        // Diagnostics status dot & metadata.
+        DiagDot.Fill = new SolidColorBrush(_app.Status switch
+        {
+            Controller.Found.Synced => Color.FromRgb(0x34, 0xD3, 0x99),
+            Controller.Found.Looking => Color.FromRgb(0xFB, 0xBF, 0x24),
+            Controller.Found.Failed => Color.FromRgb(0xF8, 0x71, 0x71),
+            _ => Color.FromRgb(0x94, 0xA3, 0xB8),
+        });
+        DiagPlayer.Text = song is null ? "No active media session" : ShortAppName(song.App);
+        string precision = _app.Lines is null ? "" : _app.WordTimed ? "Word-timed" : "Line-estimated";
+        string src = _app.LyricSource.Length > 0 ? _app.LyricSource : _app.State;
+        DiagInfo.Text = string.Join("  ·  ", new[] { src, precision, $"{_app.Songs.CachedCount} cached" }.Where(x => x.Length > 0));
+        ImportLrc.IsEnabled = song is not null;
+
         if (_staged is not null && _staged != Looking()) Restage();
         Mirror();
     }
 
-    (string, string, string, Palette?) Looking() => (_app.Settings.Style, _app.Settings.Font, _app.Settings.Colours, _app.Cover);
+    (string, string, string, string, string, string, Palette?) Looking() =>
+        (_app.Settings.Style, _app.Settings.Font, _app.Settings.Colours, _app.Settings.CustomAccent, _app.Settings.CustomSecond, _app.Settings.CustomText, _app.Cover);
 
     /// <summary>Puts the chosen style on stage, clear of the controls. What was there fades out.</summary>
     void Restage()
@@ -221,7 +260,7 @@ public partial class MainWindow : Window
     void Mirror()
     {
         var settings = _app.Settings;
-        var now = (settings.Style, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Place, settings.Wallpaper, settings.Glow);
+        var now = (settings.Style, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Place, settings.Wallpaper, settings.Glow, settings.CustomAccent, settings.CustomSecond, settings.CustomText);
         if (Tune.IsChecked != true || _miniatured == now) return;
         _miniatured = now;
         _miniature.Play(_app.Configure(Looks.Make(settings.Style)), settings.Size, settings.Wallpaper ? _app.Glazed : null, settings.Glow ? _app.Beat : null);
@@ -373,6 +412,40 @@ public partial class MainWindow : Window
         stage.Step(line, pose, 0.5);
         button.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.35)));
         return new Tile(button, stage, line, pose);
+    }
+
+    void ApplyHex()
+    {
+        if (!IsLoaded) return;
+        string a = HexAccent.Text.Trim(), s = HexSecond.Text.Trim(), t = HexText.Text.Trim();
+        _app.Change(_app.Settings with
+        {
+            CustomAccent = a.Length == 0 || Controller.TryHex(a, out _) ? a : _app.Settings.CustomAccent,
+            CustomSecond = s.Length == 0 || Controller.TryHex(s, out _) ? s : _app.Settings.CustomSecond,
+            CustomText = t.Length == 0 || Controller.TryHex(t, out _) ? t : _app.Settings.CustomText,
+        });
+    }
+
+    void BrowseLrc()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Timed lyrics (*.lrc)|*.lrc|Text files (*.txt)|*.txt|All files (*.*)|*.*", Title = "Load custom .lrc lyrics" };
+        if (dialog.ShowDialog(this) != true) return;
+        bool ok = _app.ImportCustomLrc(dialog.FileName);
+        SongDetail.Text = ok ? $"Loaded custom lyrics: {System.IO.Path.GetFileName(dialog.FileName)}" : "Could not read timed lyrics from that file";
+        _copiedUntil = _clock.Elapsed.TotalSeconds + 2.5;
+    }
+
+    static string ShortAppName(string appId)
+    {
+        if (string.IsNullOrWhiteSpace(appId)) return "Media session";
+        if (appId.Contains("Spotify", StringComparison.OrdinalIgnoreCase)) return "Spotify";
+        if (appId.Contains("AppleMusic", StringComparison.OrdinalIgnoreCase) || appId.Contains("Apple", StringComparison.OrdinalIgnoreCase)) return "Apple Music";
+        if (appId.Contains("Chrome", StringComparison.OrdinalIgnoreCase)) return "Chrome";
+        if (appId.Contains("Edge", StringComparison.OrdinalIgnoreCase)) return "Edge";
+        if (appId.Contains("Firefox", StringComparison.OrdinalIgnoreCase)) return "Firefox";
+        if (appId.Contains("VLC", StringComparison.OrdinalIgnoreCase)) return "VLC";
+        string trimmed = appId.Split('!').Last().Replace(".exe", "", StringComparison.OrdinalIgnoreCase);
+        return trimmed.Length > 26 ? trimmed[..25] + "…" : trimmed;
     }
 
     void BuildScreenPicker()
