@@ -64,6 +64,20 @@ static class Program
             return 0;
         }
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            AppPaths.LogError("DispatcherUnhandledException", e.Exception);
+            e.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            if (e.ExceptionObject is Exception ex) AppPaths.LogError("UnhandledException", ex);
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            AppPaths.LogError("UnobservedTaskException", e.Exception);
+            e.SetObserved();
+        };
         string? style = After("--style");
         bool demo = args.Contains("--demo");
         app.Startup += (_, _) =>
@@ -150,7 +164,8 @@ sealed class Controller
     {
         _tray = new Tray(this);
         _tray.Tip("WordGlow: " + StatusLine());
-        Application.Current.Exit += (_, _) => { Power.KeepAwake(false); _tray.Dispose(); };   // otherwise the icon lingers until hovered
+        Hotkeys? hotkeys = Program.Profile.Length == 0 ? new Hotkeys(this) : null;
+        Application.Current.Exit += (_, _) => { Power.KeepAwake(false); hotkeys?.Dispose(); _tray.Dispose(); };   // otherwise the icon lingers until hovered
         _overlay.Show();
         _overlay.SetLines(_lines);
         // The overlay stops drawing once its words fade out; this wakes it for the next line or song.

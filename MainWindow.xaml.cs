@@ -87,6 +87,9 @@ public partial class MainWindow : Window
             SongDetail.Text = $"Cleared {removed} cached lyric file{(removed == 1 ? "" : "s")}";
             _copiedUntil = _clock.Elapsed.TotalSeconds + 2.2;
         };
+        LaunchStartup.IsChecked = Startup.IsEnabled;
+        LaunchStartup.Checked += (_, _) => { if (!Startup.Set(true)) LaunchStartup.IsChecked = false; };
+        LaunchStartup.Unchecked += (_, _) => Startup.Set(false);
         BuildScreenPicker();
         TextSize.Value = app.Settings.Size;
         TextSize.ValueChanged += (_, e) => _app.Change(_app.Settings with { Size = Math.Round(e.NewValue, 2) });
