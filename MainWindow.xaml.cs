@@ -147,6 +147,7 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            _resized.Stop();
             _app.Changed -= Refresh;
             CompositionTarget.Rendering -= OnFrame;
         };

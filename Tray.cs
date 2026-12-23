@@ -30,7 +30,14 @@ sealed class Tray : IDisposable
     /// <summary>What shows when the mouse rests on the icon.</summary>
     public void Tip(string text) => _icon.Text = text.Length <= 63 ? text : text[..62] + "…";   // Windows caps these
 
-    public void Dispose() => _icon.Dispose();
+    public void Dispose()
+    {
+        _icon.Visible = false;
+        _icon.Dispose();
+        _picture.Dispose();
+        _font.Dispose();
+        _bold.Dispose();
+    }
 
     void Fill(ContextMenuStrip menu)
     {

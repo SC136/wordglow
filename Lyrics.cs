@@ -16,7 +16,7 @@ public static partial class Lyrics
 {
     static readonly HttpClient Http = MakeClient();
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    static readonly Dictionary<string, (IReadOnlyList<Line>? Lines, bool WordTimed)> Cache = [];
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (IReadOnlyList<Line>? Lines, bool WordTimed)> Cache = [];
 
     public static void ClearMemoryCache() => Cache.Clear();
 

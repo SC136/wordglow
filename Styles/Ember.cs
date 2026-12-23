@@ -69,7 +69,7 @@ public sealed class EmberStyle : LyricStyle
             int burst = Stage ? 10 : 5;
             double bx = Room.Width * (line.Words.Count <= 1 ? 0.5 : 0.2 + 0.6 * activeWord / (line.Words.Count - 1));
             double by = Room.Height * 0.5;
-            for (int k = 0; k < burst; k++)
+            for (int k = 0; k < burst && _sparks.Count < 140; k++)
                 _sparks.Add(new Spark
                 {
                     X = bx + (_rng.NextDouble() - 0.5) * 90,

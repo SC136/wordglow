@@ -159,9 +159,10 @@ sealed class Sound
     /// <summary>How hard the bass hit so many seconds ago, 0 to 1. It fades from one beat to the next.</summary>
     public double Beat(double ago)
     {
+        int at = Volatile.Read(ref _at);
         int steps = (int)(ago / Step);
         double part = ago / Step - steps;
-        return _levels[_at - steps & 127] * (1 - part) + _levels[_at - steps - 1 & 127] * part;
+        return _levels[at - steps & 127] * (1 - part) + _levels[at - steps - 1 & 127] * part;
     }
 
     /// <summary>Takes in what has played since the last call, dt seconds ago.</summary>
@@ -219,28 +220,40 @@ sealed class Sound
         _usual += (part - _usual) * 0.02;
         _peak = Math.Max(Math.Clamp((part - 0.95 * _usual - 0.1) / 0.4, 0, 1), _peak * 0.945);
         _level += Math.Min(_peak - _level, 0.22);   // a beat takes a few steps to rise, so its front is soft
-        _levels[_at + 1 & 127] = _level;
-        _at = _at + 1 & 127;
+        int next = (_at + 1) & 127;
+        _levels[next] = _level;
+        Volatile.Write(ref _at, next);
     }
 
     /// <summary>Opens whatever plays the sound now, unless that is open already.</summary>
     void Open()
     {
-        ((IMMDeviceEnumerator)new MMDeviceEnumerator()).GetDefaultAudioEndpoint(0, 1, out var device);   // eRender, eMultimedia
-        device.GetId(out string id);
-        if (_capture is not null && id == _device) return;
-        Close();
-        device.Activate(typeof(IAudioClient).GUID, 23, 0, out object client);   // CLSCTX_ALL
-        _client = (IAudioClient)client;
-        _client.GetMixFormat(out nint format);
-        (_channels, _rate) = (Marshal.ReadInt16(format, 2), Marshal.ReadInt32(format, 4));
-        bool floats = Marshal.ReadInt16(format, 14) == 32;
-        _client.Initialize(0, 0x20000, 2_000_000, 0, format, 0);   // shared, AUDCLNT_STREAMFLAGS_LOOPBACK, 0.2 seconds
-        Marshal.FreeCoTaskMem(format);
-        if (!floats) return;   // never seen: Windows mixes in floats
-        _client.GetService(typeof(IAudioCaptureClient).GUID, out object capture);
-        _client.Start();
-        (_capture, _device) = ((IAudioCaptureClient)capture, id);
+        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+        IMMDevice? device = null;
+        nint format = 0;
+        try
+        {
+            enumerator.GetDefaultAudioEndpoint(0, 1, out device);   // eRender, eMultimedia
+            device.GetId(out string id);
+            if (_capture is not null && id == _device) return;
+            Close();
+            device.Activate(typeof(IAudioClient).GUID, 23, 0, out object client);   // CLSCTX_ALL
+            _client = (IAudioClient)client;
+            _client.GetMixFormat(out format);
+            (_channels, _rate) = (Marshal.ReadInt16(format, 2), Marshal.ReadInt32(format, 4));
+            bool floats = Marshal.ReadInt16(format, 14) == 32;
+            _client.Initialize(0, 0x20000, 2_000_000, 0, format, 0);   // shared, AUDCLNT_STREAMFLAGS_LOOPBACK, 0.2 seconds
+            if (!floats) { Close(); return; }   // never seen: Windows mixes in floats
+            _client.GetService(typeof(IAudioCaptureClient).GUID, out object capture);
+            _client.Start();
+            (_capture, _device) = ((IAudioCaptureClient)capture, id);
+        }
+        finally
+        {
+            if (format != 0) Marshal.FreeCoTaskMem(format);
+            if (device is not null) Marshal.FinalReleaseComObject(device);
+            Marshal.FinalReleaseComObject(enumerator);
+        }
     }
 
     public void Close()

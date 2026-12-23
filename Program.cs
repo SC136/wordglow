@@ -394,11 +394,13 @@ sealed class Controller
             {
                 colours = Palette.FromArt(art);
                 picture = new BitmapImage();
+                using var stream = new MemoryStream(art);
                 picture.BeginInit();
-                picture.StreamSource = new MemoryStream(art);
+                picture.StreamSource = stream;
                 picture.DecodePixelHeight = 256;
                 picture.CacheOption = BitmapCacheOption.OnLoad;
                 picture.EndInit();
+                picture.Freeze();
             }
         }
         catch (Exception)   // a cover that can't be read is the same as none
