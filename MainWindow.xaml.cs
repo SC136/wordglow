@@ -163,8 +163,9 @@ public partial class MainWindow : Window
 
         var song = _app.Playing;
         SongTitle.Text = song?.Title ?? "Nothing playing";
-        SongDetail.Text = song is null ? "Play a song in Spotify, Apple Music or a browser. These lyrics are a sample."
-            : string.Join("  ·  ", new[] { song.Artist, _app.Status == Controller.Found.Synced ? "" : _app.State }.Where(part => part.Length > 0));
+        if (_copiedUntil <= 0)
+            SongDetail.Text = song is null ? "Play a song in Spotify, Apple Music or a browser. These lyrics are a sample."
+                : string.Join("  ·  ", new[] { song.Artist, _app.Status == Controller.Found.Synced ? "" : _app.State }.Where(part => part.Length > 0));
         Art.Background = _app.CoverPicture is { } picture ? new ImageBrush(picture) { Stretch = Stretch.UniformToFill } : Blend(look.Colours);
         ArtGlow.Color = look.Colours.Accent;
         ProgressFill.Background = new SolidColorBrush(look.Colours.Accent);
@@ -407,9 +408,16 @@ public partial class MainWindow : Window
         var bitmap = new RenderTargetBitmap(w, h, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(_stage);
         bitmap.Freeze();
-        Clipboard.SetImage(bitmap);
+        try
+        {
+            Clipboard.SetImage(bitmap);
+            SongDetail.Text = "Lyric card copied to clipboard";
+        }
+        catch (ExternalException)
+        {
+            SongDetail.Text = "Clipboard is busy — try again";
+        }
         _copiedUntil = _clock.Elapsed.TotalSeconds + 1.8;
-        SongDetail.Text = "Lyric card copied to clipboard";
     }
 
     /// <summary>F11 toggles fullscreen stage mode; Ctrl+Shift+C copies the stage; left and right change the style; Escape puts the settings away or exits fullscreen.</summary>
