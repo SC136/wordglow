@@ -6,13 +6,13 @@
 
 WordGlow follows the song playing in Spotify, Apple Music, a browser or any other player that shows up in Windows' media controls. It needs no account or API key.
 
-- **Nine styles:** Flow, Elastic, Ransom, Neon, LED, Editorial, Vinyl, Reel and Night Sky. Reel adds a little picture to words like *rain*, *fire* and *home*. Night Sky draws each line as a constellation.
-- **On your desktop too:** the lyrics float above your other windows, and clicks pass straight through them.
-- **Colours from the album cover**, or from the style you pick.
-- **Cover wallpaper:** while a song plays, its album cover can fill your desktop, seen through ribbed glass. Your own wallpaper comes back when the music stops.
-- **Edge glow:** light in the cover's colours can run round your screens and swell with the bass.
-- **Tune:** change the size, typeface, colours, position and timing, and switch on the wallpaper and the glow.
-- **Shortcuts:** `F11` toggles fullscreen stage mode (`Esc` exits), `Ctrl+Shift+C` copies the current lyric card to the clipboard, and arrow keys switch styles.
+- **Fifteen styles:** Flow, Elastic, Ransom, Neon, LED, Editorial, Vinyl, Reel, Night Sky, Bubble, Terminal, Ribbon, Lens, Web and Branches.
+- **On your desktop too:** the lyrics float above your other windows on whichever display you pick, and clicks pass straight through them.
+- **Colours from the album cover**, from any style swatch, or from custom Accent / Second / Text hex codes.
+- **Cover wallpaper & glows:** ribbed-glass album cover wallpaper, live bass-reactive **Edge glow** around your screens, and a song-coloured **Window glow** around the app window.
+- **Offline cache & custom lyrics:** fetched LRCLIB lyrics are cached to disk, failed lookups retry automatically, per-song timing offsets save in `0.1 s` steps, and you can drag-and-drop (or load) any timed `.lrc` file.
+- **Tune & system:** display picker, keep screen awake while music plays, live player/sync diagnostics, clear cache, and optional launch at sign-in.
+- **Shortcuts:** `F11` fullscreen stage (`Esc` exits), `Ctrl+Shift+C` copy lyric card, arrow keys switch styles, and global hotkeys `Ctrl+Alt+L` (toggle overlay), `Ctrl+Alt+←/→` (switch style), `Ctrl+Alt+↑/↓` (nudge ±0.1 s).
 
 ## Get it
 
