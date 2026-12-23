@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 
 namespace WordGlow;
@@ -37,6 +38,10 @@ public abstract class LyricStyle
     protected double Zoom { get; private set; } = 1;
 
     public Palette Colours { get; set; }
+    /// <summary>The playing song's album cover, when available, for styles that print it (such as Vinyl's label).</summary>
+    public BitmapSource? Art { get; set; }
+    /// <summary>Current bass/beat energy (0–1), updated each frame on stage when audio glow or beat reactivity is active.</summary>
+    public double Pulse { get; set; }
     /// <summary>A font family to use instead of the style's own, or empty.</summary>
     public string Face { get; set; } = "";
     public Place Place { get; set; }

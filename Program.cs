@@ -307,6 +307,7 @@ sealed class Controller
     internal LyricStyle Configure(LyricStyle look)
     {
         look.Colours = _settings.Colours.Length > 0 ? Looks.Make(_settings.Colours).Own : Cover ?? look.Own;
+        look.Art = _settings.Colours.Length > 0 ? null : CoverPicture;
         look.Face = Looks.Faces.Contains(_settings.Font) ? _settings.Font : "";
         look.Place = _settings.Place;
         return look;
