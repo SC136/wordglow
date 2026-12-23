@@ -203,6 +203,9 @@ public sealed class VinylStyle : LyricStyle
                 Width = 2 * labelRadius, Height = 2 * labelRadius,
                 Fill = new ImageBrush(cover) { Stretch = Stretch.UniformToFill },
                 Stroke = Solid(Palette.Fade(Colours.Accent, 0.55)), StrokeThickness = 2.5,
+                // Counter-flip when the record hangs from the top edge so the cover art stays upright.
+                RenderTransform = Up < 0 ? new ScaleTransform(1, -1) : null,
+                RenderTransformOrigin = new Point(0.5, 0.5),
             };
             Canvas.SetLeft(art, -labelRadius);
             Canvas.SetTop(art, -labelRadius);
