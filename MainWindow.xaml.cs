@@ -250,14 +250,16 @@ public partial class MainWindow : Window
     {
         if (_app.Playing is not { Duration: > 0 } song)
         {
-            ProgressTrack.Visibility = Visibility.Collapsed;
-            SongTime.Text = "";
+            if (ProgressTrack.Visibility != Visibility.Collapsed) ProgressTrack.Visibility = Visibility.Collapsed;
+            if (SongTime.Text.Length > 0) SongTime.Text = "";
             return;
         }
         double pos = Math.Clamp(_app.Position, 0, song.Duration);
-        ProgressTrack.Visibility = Visibility.Visible;
-        ProgressFill.Width = ProgressTrack.ActualWidth * (pos / song.Duration);
-        SongTime.Text = $"{ClockText(pos)} / {ClockText(song.Duration)}";
+        if (ProgressTrack.Visibility != Visibility.Visible) ProgressTrack.Visibility = Visibility.Visible;
+        double width = ProgressTrack.ActualWidth * (pos / song.Duration);
+        if (double.IsNaN(ProgressFill.Width) || Math.Abs(width - ProgressFill.Width) >= 0.5) ProgressFill.Width = width;
+        string clock = $"{ClockText(pos)} / {ClockText(song.Duration)}";
+        if (SongTime.Text != clock) SongTime.Text = clock;
     }
 
     static string ClockText(double seconds)
