@@ -32,7 +32,8 @@ public partial class MainWindow : Window
     Stage _stage = null!;
     RimView _rim = null!;
     Miniature _miniature = null!;
-    IReadOnlyList<Line>? _lines, _title;
+    IReadOnlyList<Line>? _lines, _title, _drawerLines;
+    int _drawerActive = -1;
     string _titled = "";
     double _titledAt, _sinceMoved, _shown = 1, _copiedUntil;
     bool _fullscreen;
@@ -114,6 +115,20 @@ public partial class MainWindow : Window
         PickText.Click += (_, _) => PickColour("text");
         Tune.Checked += (_, _) => Slide(open: true);
         Tune.Unchecked += (_, _) => Slide(open: false);
+        LyricsToggle.Checked += (_, _) => SlideDrawer(open: true);
+        LyricsToggle.Unchecked += (_, _) => SlideDrawer(open: false);
+        CopyAllLyrics.Click += (_, _) =>
+        {
+            if (_drawerLines is not { Count: > 0 } all) return;
+            try
+            {
+                Clipboard.SetText(string.Join("\n", all.Where(l => l.Words.Count > 0).Select(l => l.Text)));
+                SongDetail.Text = "Full lyrics copied to clipboard";
+                _copiedUntil = _clock.Elapsed.TotalSeconds + 1.8;
+            }
+            catch (ExternalException) { }
+        };
+        PinStyle.Click += (_, _) => _app.TogglePinStyle();
         foreach (string face in Looks.Faces.Prepend("")) Faces.Children.Add(Face(face));
         foreach (string style in Looks.Names.Prepend("")) Swatches.Children.Add(Swatch(style));
 
@@ -261,6 +276,8 @@ public partial class MainWindow : Window
         string src = _app.LyricSource.Length > 0 ? _app.LyricSource : _app.State;
         DiagInfo.Text = string.Join("  ·  ", new[] { src, precision, $"{_app.Songs.CachedCount} cached" }.Where(x => x.Length > 0));
         ImportLrc.IsEnabled = song is not null;
+        PinStyle.IsEnabled = song is not null;
+        PinStyle.IsChecked = _app.IsStylePinned;
 
         if (_staged is not null && _staged != Looking()) Restage();
         Mirror();
@@ -277,8 +294,9 @@ public partial class MainWindow : Window
         var look = _app.Configure(Looks.Make(_app.Settings.Style));
         look.Place = Place.Stage;
         look.RenderScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double left = LyricsToggle.IsChecked == true ? LyricsDrawer.Width + LyricsDrawer.Margin.Left + 24 : 28;
         double right = Tune.IsChecked == true ? Panel.Width + Panel.Margin.Right + 24 : 28;
-        var inset = _fullscreen ? new Thickness(40, 48, 40, 48) : new Thickness(28, 60, right, Dock.ActualHeight + Dock.Margin.Bottom + 30);
+        var inset = _fullscreen ? new Thickness(40, 48, 40, 48) : new Thickness(left, 60, right, Dock.ActualHeight + Dock.Margin.Bottom + 30);
         look.Fit(Whole.RenderSize, inset);
         _stage.Play(look);
         Frost();
@@ -342,6 +360,7 @@ public partial class MainWindow : Window
             _rim.Paint(activeLook.Colours, dt, beat);
         }
         UpdateProgress();
+        if (LyricsDrawer.Visibility == Visibility.Visible) UpdateDrawer(lines, t);
         if (_copiedUntil > 0 && _clock.Elapsed.TotalSeconds >= _copiedUntil)
         {
             _copiedUntil = 0;
@@ -352,8 +371,8 @@ public partial class MainWindow : Window
 
         // While a song plays and the mouse rests (or in fullscreen stage mode), only the lyrics stay.
         _sinceMoved += dt;
-        bool rest = (_fullscreen && _sinceMoved > 1.5 && Tune.IsChecked != true && !Dock.IsMouseOver)
-            || (_sinceMoved > RestAfter && _app.Singing && Tune.IsChecked != true && !Dock.IsMouseOver);
+        bool rest = (_fullscreen && _sinceMoved > 1.5 && Tune.IsChecked != true && LyricsToggle.IsChecked != true && !Dock.IsMouseOver)
+            || (_sinceMoved > RestAfter && _app.Singing && Tune.IsChecked != true && LyricsToggle.IsChecked != true && !Dock.IsMouseOver);
         double shown = Math.Clamp(_shown + (rest ? -dt / 0.6 : dt / 0.18), 0, 1);
         if (shown == _shown) return;
         Controls.Opacity = _shown = shown;
@@ -547,6 +566,7 @@ public partial class MainWindow : Window
         {
             _beforeFull = WindowState;
             Tune.IsChecked = false;
+            LyricsToggle.IsChecked = false;
             // Resetting to Normal before changing WindowStyle lets Maximized truly cover the taskbar.
             if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
             WindowStyle = WindowStyle.None;
@@ -585,11 +605,71 @@ public partial class MainWindow : Window
         _copiedUntil = _clock.Elapsed.TotalSeconds + 1.8;
     }
 
-    /// <summary>F11 toggles fullscreen stage mode; Ctrl+Shift+C copies the stage; left and right change the style; Escape puts the settings away or exits fullscreen.</summary>
+    void SlideDrawer(bool open)
+    {
+        if (open) LyricsDrawer.Visibility = Visibility.Visible;
+        Restage();
+        var time = TimeSpan.FromSeconds(open ? 0.22 : 0.14);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var fade = new DoubleAnimation(open ? 1 : 0, time) { EasingFunction = ease };
+        fade.Completed += (_, _) => { if (LyricsToggle.IsChecked != true) LyricsDrawer.Visibility = Visibility.Collapsed; };
+        LyricsDrawer.BeginAnimation(OpacityProperty, fade);
+        DrawerSlide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(open ? -18 : 0, open ? 0 : -10, time) { EasingFunction = ease });
+    }
+
+    void UpdateDrawer(IReadOnlyList<Line> lines, double t)
+    {
+        if (!ReferenceEquals(lines, _drawerLines))
+        {
+            _drawerLines = lines;
+            _drawerActive = -1;
+            LyricsList.Children.Clear();
+            foreach (var line in lines)
+            {
+                if (line.Words.Count == 0) continue;
+                double start = line.Start;
+                var row = new TextBlock
+                {
+                    Text = line.Text, Tag = line,
+                    FontSize = 15, FontWeight = FontWeights.Medium, TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(6, 5, 6, 5), Foreground = new SolidColorBrush(Color.FromArgb(0x78, 0xFF, 0xFF, 0xFF)),
+                    Cursor = Cursors.Hand, ToolTip = "Click to jump here · Right-click to copy line",
+                };
+                row.MouseLeftButtonDown += (_, _) => { if (_app.Playing is not null) _ = _app.SeekAsync(start); };
+                row.MouseRightButtonDown += (_, _) =>
+                {
+                    try { Clipboard.SetText(line.Text); SongDetail.Text = "Line copied to clipboard"; _copiedUntil = _clock.Elapsed.TotalSeconds + 1.5; }
+                    catch (ExternalException) { }
+                };
+                LyricsList.Children.Add(row);
+            }
+        }
+        int active = Lrc.PickIndex(lines, t);
+        if (active == _drawerActive) return;
+        _drawerActive = active;
+        var accent = _stage.Look?.Colours.Accent ?? Colors.White;
+        var activeBrush = new SolidColorBrush(Palette.Mix(accent, Colors.White, 0.45));
+        var idleBrush = new SolidColorBrush(Color.FromArgb(0x72, 0xFF, 0xFF, 0xFF));
+        foreach (TextBlock tb in LyricsList.Children)
+        {
+            bool isNow = active >= 0 && ReferenceEquals(tb.Tag, lines[active]);
+            tb.Foreground = isNow ? activeBrush : idleBrush;
+            tb.FontWeight = isNow ? FontWeights.Bold : FontWeights.Medium;
+            tb.FontSize = isNow ? 16.5 : 15;
+            if (isNow) tb.BringIntoView();
+        }
+    }
+
+    /// <summary>F11 toggles fullscreen stage mode; Ctrl+L toggles lyrics drawer; Ctrl+Shift+C copies the stage; left and right change the style; Escape puts the settings away or exits fullscreen.</summary>
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         _sinceMoved = 0;
-        if (e.Key == Key.C && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            LyricsToggle.IsChecked = LyricsToggle.IsChecked != true;
+            e.Handled = true;
+        }
+        else if (e.Key == Key.C && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
             CopyCard();
             e.Handled = true;
@@ -599,9 +679,10 @@ public partial class MainWindow : Window
             ToggleFullscreen();
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape && Tune.IsChecked == true)
+        else if (e.Key == Key.Escape && (Tune.IsChecked == true || LyricsToggle.IsChecked == true))
         {
             Tune.IsChecked = false;
+            LyricsToggle.IsChecked = false;
             e.Handled = true;
         }
         else if (e.Key == Key.Escape && _fullscreen)

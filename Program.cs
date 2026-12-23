@@ -271,6 +271,11 @@ sealed class Controller
                 _retrySeconds = 10;
                 var saved = _songs.Get(_key);
                 Offset = saved.Offset;
+                if (saved.Style.Length > 0 && Looks.Names.Contains(saved.Style) && saved.Style != _settings.Style)
+                {
+                    _settings = _settings with { Style = saved.Style };
+                    Restyle();
+                }
                 _songs.RememberTrack(_key, np.Title, np.Artist);
                 _overlay.SetLines(null);
                 _ = Load(np);
@@ -471,6 +476,15 @@ sealed class Controller
     {
         Offset = Math.Round(Math.Clamp(Offset + by, -30, 30), 2);
         if (_key.Length > 0) _songs.SetOffset(_key, Offset);
+        Changed?.Invoke();
+    }
+
+    internal bool IsStylePinned => _key.Length > 0 && _songs.Get(_key).Style == _settings.Style;
+
+    internal void TogglePinStyle()
+    {
+        if (_key.Length == 0) return;
+        _songs.SetStyle(_key, IsStylePinned ? "" : _settings.Style);
         Changed?.Invoke();
     }
 

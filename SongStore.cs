@@ -112,6 +112,14 @@ sealed class SongStore
 
     internal void ClearCustomLrc(string key) => SetCustomLrc(key, "");
 
+    internal void SetStyle(string key, string style)
+    {
+        if (key.Length == 0) return;
+        var current = Get(key);
+        _entries[key] = current with { Style = style, LastPlayedUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds() };
+        Save();
+    }
+
     internal string? ReadCachedLrc(string cacheKey)
     {
         try
