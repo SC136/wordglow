@@ -12,6 +12,7 @@ WordGlow follows the song playing in Spotify, Apple Music, a browser or any othe
 - **Cover wallpaper:** while a song plays, its album cover can fill your desktop, seen through ribbed glass. Your own wallpaper comes back when the music stops.
 - **Edge glow:** light in the cover's colours can run round your screens and swell with the bass.
 - **Tune:** change the size, typeface, colours, position and timing, and switch on the wallpaper and the glow.
+- **Shortcuts:** `F11` toggles fullscreen stage mode (`Esc` exits), `Ctrl+Shift+C` copies the current lyric card to the clipboard, and arrow keys switch styles.
 
 ## Get it
 
