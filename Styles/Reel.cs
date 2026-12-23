@@ -221,13 +221,16 @@ public sealed class ReelStyle : LyricStyle
                 Type(Hot, x => x >= from && x <= to);
 
                 if (card.Picture is null || since < 0.1) continue;
-                // The picture spins in just after, floating a little off the drum.
+                // The picture spins in just after, floating a little off the drum with a darker extruded back face.
                 double grown = Settle(since - 0.1), spin = 2.8 * (1 - grown) + 1.6 * card.Lean, tilt = card.Lean + 0.07 * Math.Sin(_t * 2.3 + card.Lean * 40);
-                Draw(dc, card.Picture, Palette.Fade(Block, fade * Math.Min(1, (since - 0.1) / 0.05)), p =>
+                double picAlpha = fade * Math.Min(1, (since - 0.1) / 0.05);
+                Point PinAt(Point p, double lift)
                 {
                     double x = grown * (p.X * Math.Cos(tilt) - p.Y * Math.Sin(tilt)), y = grown * (p.X * Math.Sin(tilt) + p.Y * Math.Cos(tilt));
-                    return See(row, card.PictureX + x * Math.Cos(spin), middle + y, 22 + x * Math.Sin(spin));
-                });
+                    return See(row, card.PictureX + x * Math.Cos(spin), middle + y, lift + x * Math.Sin(spin));
+                }
+                Draw(dc, card.Picture, Palette.Fade(Palette.Mix(Block, Colors.Black, 0.45), picAlpha), p => PinAt(p, 15));
+                Draw(dc, card.Picture, Palette.Fade(Block, picAlpha), p => PinAt(p, 22));
             }
         }
     }
