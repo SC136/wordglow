@@ -23,7 +23,7 @@ public static partial class Lyrics
     static HttpClient MakeClient()
     {
         var http = new HttpClient { BaseAddress = new Uri("https://lrclib.net/"), Timeout = TimeSpan.FromSeconds(10) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("WordGlow/0.1 (desktop lyrics overlay)");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("WordGlow/1.0 (desktop lyrics overlay)");
         return http;
     }
 
