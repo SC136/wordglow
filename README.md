@@ -6,13 +6,14 @@
 
 WordGlow follows the song playing in Spotify, Apple Music, a browser or any other player that shows up in Windows' media controls. It needs no account or API key.
 
-- **Fifteen styles:** Flow, Elastic, Ransom, Neon, LED, Editorial, Vinyl, Reel, Night Sky, Bubble, Terminal, Ribbon, Lens, Web and Branches.
-- **On your desktop too:** the lyrics float above your other windows on whichever display you pick, and clicks pass straight through them.
-- **Colours from the album cover**, from any style swatch, or from custom Accent / Second / Text hex codes.
-- **Cover wallpaper & glows:** ribbed-glass album cover wallpaper, live bass-reactive **Edge glow** around your screens, and a song-coloured **Window glow** around the app window.
-- **Offline cache & custom lyrics:** fetched LRCLIB lyrics are cached to disk, failed lookups retry automatically, per-song timing offsets save in `0.1 s` steps, and you can drag-and-drop (or load) any timed `.lrc` file.
-- **Tune & system:** display picker, keep screen awake while music plays, live player/sync diagnostics, clear cache, and optional launch at sign-in.
-- **Shortcuts:** `F11` fullscreen stage (`Esc` exits), `Ctrl+Shift+C` copy lyric card, arrow keys switch styles, and global hotkeys `Ctrl+Alt+L` (toggle overlay), `Ctrl+Alt+←/→` (switch style), `Ctrl+Alt+↑/↓` (nudge ±0.1 s).
+- **Nineteen styles:** Flow, Elastic, Ransom, Neon, LED, Editorial, Vinyl, Reel, Night Sky, Bubble, Terminal, Ribbon, Lens, Web, Branches, Karaoke, Cassette, Horizon and Ember.
+- **On your desktop too:** the lyrics float above your other windows on whichever display you pick, clicks pass straight through them, and they auto-hide over fullscreen games or movies.
+- **Colours from the album cover**, from any style swatch, or via custom Accent / Second / Text hex codes and colour pickers.
+- **Cover wallpaper & persistent glow:** ribbed-glass album cover wallpaper, live bass-reactive **Edge glow** around your screens (stays active even when minimized or in the tray), and a **Window glow** around the app—with live **Brightness**, **Reach**, and **Stay lit** duration controls.
+- **Full lyrics, playback & pinning:** slide-over full-song lyrics drawer (`Ctrl+L`, click to jump, right-click to copy), native Prev / Play-Pause / Next controls with a click-to-seek progress bar, and per-song pinned styles.
+- **Offline cache & custom lyrics:** prefers word-timed LRCLIB results, caches lyrics to disk, retries offline lookups automatically, saves per-song `0.1 s` offsets, and supports drag-and-drop or loading `.lrc`, `.elrc`, `.ttml`, and `.srt` files.
+- **Tune & system:** display picker, keep screen awake while music plays, live player/sync diagnostics, clear cache, crash logging, and optional launch at sign-in.
+- **Shortcuts:** `F11` fullscreen stage (`Esc` exits), `Ctrl+L` lyrics drawer, `Ctrl+Shift+C` copy lyric card, arrow keys switch styles, and global hotkeys `Ctrl+Alt+L` (toggle overlay), `Ctrl+Alt+←/→` (switch style), `Ctrl+Alt+↑/↓` (nudge ±0.1 s).
 
 ## Get it
 
