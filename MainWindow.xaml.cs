@@ -440,7 +440,7 @@ public partial class MainWindow : Window
 
     void BrowseLrc()
     {
-        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Timed lyrics (*.lrc)|*.lrc|Text files (*.txt)|*.txt|All files (*.*)|*.*", Title = "Load custom .lrc lyrics" };
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Timed lyrics (*.lrc;*.elrc;*.ttml;*.srt)|*.lrc;*.elrc;*.ttml;*.srt|Text files (*.txt)|*.txt|All files (*.*)|*.*", Title = "Load custom lyrics file" };
         if (dialog.ShowDialog(this) != true) return;
         bool ok = _app.ImportCustomLrc(dialog.FileName);
         SongDetail.Text = ok ? $"Loaded custom lyrics: {System.IO.Path.GetFileName(dialog.FileName)}" : "Could not read timed lyrics from that file";

@@ -192,6 +192,7 @@ sealed class Controller
     double SongTime()
     {
         if (!Enabled || _lines is null || Covered()) return double.NaN;
+        if (_settings.HideInFullscreen && Glow.FullScreen()) return double.NaN;
         if (_demo) return _demoClock.Elapsed.TotalSeconds % Demo.Length;
         if (_playing is { Playing: false } && DateTime.Now - _pausedSince > TimeSpan.FromSeconds(2)) return double.NaN;   // hide while paused
         return Position;
@@ -301,13 +302,13 @@ sealed class Controller
             try
             {
                 string raw = await File.ReadAllTextAsync(custom);
-                var local = Lrc.Parse(raw, np.Duration);
+                var local = Lrc.ParseAny(raw, np.Duration);
                 if (np.Key != _key) return;
                 if (local.Any(l => l.Words.Count > 0))
                 {
                     _lines = local;
-                    LyricSource = "Custom .lrc";
-                    WordTimed = Lrc.ContainsWordTags(raw);
+                    LyricSource = "Custom file";
+                    WordTimed = Lrc.HasExplicitWordTimes(raw);
                     _retryAt = null;
                     _overlay.SetLines(local);
                     SetStatus(Found.Synced, "Lyrics synced (custom file)");
@@ -351,12 +352,12 @@ sealed class Controller
         {
             if (new FileInfo(path).Length > 2 * 1024 * 1024) return false;
             string raw = File.ReadAllText(path);
-            var lines = Lrc.Parse(raw, np.Duration);
+            var lines = Lrc.ParseAny(raw, np.Duration);
             if (!lines.Any(l => l.Words.Count > 0)) return false;
             _songs.SetCustomLrc(np.Key, path);
             _lines = lines;
-            LyricSource = "Custom .lrc";
-            WordTimed = Lrc.ContainsWordTags(raw);
+            LyricSource = "Custom file";
+            WordTimed = Lrc.HasExplicitWordTimes(raw);
             _retryAt = null;
             _overlay.SetLines(lines);
             SetStatus(Found.Synced, "Lyrics synced (custom file)");
