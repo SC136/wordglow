@@ -105,6 +105,11 @@ public partial class MainWindow : Window
         {
             if (e.GetPosition(this) is var at && at != _mouse) (_mouse, _sinceMoved) = (at, 0);   // it also fires when something moves under a still mouse
         };
+        TileStrip.PreviewMouseWheel += (_, e) =>
+        {
+            TileStrip.ScrollToHorizontalOffset(TileStrip.HorizontalOffset - e.Delta * 0.8);
+            e.Handled = true;
+        };
         AllowDrop = true;
         DragOver += (_, e) => e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         Drop += (_, e) =>
@@ -351,9 +356,9 @@ public partial class MainWindow : Window
         stage.Play(look);
         var line = Lrc.Parse($"[00:00.20]{name}\n[00:09.00]");
         double pose = line[0].Words[^1].Start + (line[0].Words[^1].End - line[0].Words[^1].Start) * 0.72;
-        var button = new RadioButton { GroupName = "style", Style = (Style)FindResource("Tile"), Content = stage, IsChecked = name == _app.Settings.Style, Tag = "20" };
+        var button = new RadioButton { GroupName = "style", Style = (Style)FindResource("Tile"), Content = stage, IsChecked = name == _app.Settings.Style, Tag = "20", Width = TileWidth + 8, Height = TileHeight + 8, Margin = new Thickness(0, 0, 6, 0), ToolTip = name };
         AutomationProperties.SetName(button, name);
-        button.Checked += (_, _) => _app.Change(_app.Settings with { Style = name });
+        button.Checked += (_, _) => { _app.Change(_app.Settings with { Style = name }); button.BringIntoView(); };
         for (double t = 0; t < pose; t += 1 / 30.0) stage.Step(line, t, 1 / 30.0);   // let its motion settle
         stage.Step(line, pose, 0.5);
         button.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.35)));
