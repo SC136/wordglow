@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace WordGlow;
 
@@ -20,7 +21,9 @@ public sealed class EditorialStyle : LyricStyle
         public readonly Canvas Panel = new(), Halos = new();
         public readonly List<Glyph> Glyphs = [];
         public readonly TranslateTransform Drift = new();
-        public double Gone = -1;
+        public Rectangle? Rule;
+        public readonly ScaleTransform RuleGrow = new() { ScaleX = 0 };
+        public double Age, Gone = -1;
     }
 
     readonly List<Spread> _spreads = [];
@@ -50,6 +53,7 @@ public sealed class EditorialStyle : LyricStyle
         for (int i = _spreads.Count - 1; i >= 0; i--)
         {
             var spread = _spreads[i];
+            spread.Age += dt;
             if (spread.Gone >= 0) spread.Gone += dt;
             if (spread.Gone > 0.24)
             {
@@ -59,6 +63,11 @@ public sealed class EditorialStyle : LyricStyle
             }
             double gone = spread.Gone < 0 ? 0 : Smooth(spread.Gone / 0.22);   // quick, so two lines are never readable at once
             spread.Drift.Y = -26 * gone;
+            if (spread.Rule is { } rule)
+            {
+                spread.RuleGrow.ScaleX = Smooth(spread.Age / 0.55);
+                rule.Opacity = 0.65 * (1 - gone);
+            }
             foreach (var glyph in spread.Glyphs)
             {
                 double p = (t - glyph.At) / 0.5, shown = Smooth(p);
@@ -66,6 +75,7 @@ public sealed class EditorialStyle : LyricStyle
                 // Out of focus on the way in, and again on the way out.
                 glyph.Soft.Opacity = p <= 0 ? 0 : 0.85 * Math.Max(Math.Sin(Math.PI * Math.Clamp(p, 0, 1)), gone * (1 - gone) * 3.4);
                 glyph.Move.Y = 20 * (1 - shown);
+                glyph.Move.X = (1 - shown) * 4;
             }
         }
     }
@@ -119,6 +129,16 @@ public sealed class EditorialStyle : LyricStyle
                     }
                 }
             }
+            // Delicate magazine hairline rule anchoring the bottom of the spread.
+            double ruleW = Math.Min(Room.Width * 0.26, 170);
+            spread.Rule = new Rectangle
+            {
+                Width = ruleW, Height = 1.5, Opacity = 0,
+                Fill = Solid(Palette.Fade(Colours.Accent, 0.85)),
+                RenderTransform = spread.RuleGrow,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+            };
+            Put(spread.Panel, spread.Rule, (Room.Width - ruleW) / 2, top + height + (Place == Place.Stage ? 8 : 2));
             spread.Panel.RenderTransform = spread.Drift;
             return spread;
         }
