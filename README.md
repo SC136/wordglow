@@ -6,12 +6,14 @@
 
 WordGlow follows the song playing in Spotify, Apple Music, a browser or any other player that shows up in Windows' media controls. It needs no account or API key.
 
-- **Nine styles:** Flow, Elastic, Ransom, Neon, LED, Editorial, Vinyl, Reel and Night Sky. Reel adds a little picture to words like *rain*, *fire* and *home*. Night Sky draws each line as a constellation.
-- **On your desktop too:** the lyrics float above your other windows, and clicks pass straight through them.
-- **Colours from the album cover**, or from the style you pick.
-- **Cover wallpaper:** while a song plays, its album cover can fill your desktop, seen through ribbed glass. Your own wallpaper comes back when the music stops.
-- **Edge glow:** light in the cover's colours can run round your screens and swell with the bass.
-- **Tune:** change the size, typeface, colours, position and timing, and switch on the wallpaper and the glow.
+- **Nineteen styles:** Flow, Elastic, Ransom, Neon, LED, Editorial, Vinyl, Reel, Night Sky, Bubble, Terminal, Ribbon, Lens, Web, Branches, Karaoke, Cassette, Horizon and Ember.
+- **On your desktop too:** the lyrics float above your other windows on whichever display you pick, clicks pass straight through them, and they auto-hide over fullscreen games or movies.
+- **Colours from the album cover**, from any style swatch, or via custom Accent / Second / Text hex codes and colour pickers.
+- **Cover wallpaper & persistent glow:** ribbed-glass album cover wallpaper, live bass-reactive **Edge glow** around your screens (stays active even when minimized or in the tray), and a **Window glow** around the app—with live **Brightness**, **Reach**, and **Stay lit** duration controls.
+- **Full lyrics, playback & pinning:** slide-over full-song lyrics drawer (`Ctrl+L`, click to jump, right-click to copy), native Prev / Play-Pause / Next controls with a click-to-seek progress bar, and per-song pinned styles.
+- **Offline cache & custom lyrics:** prefers word-timed LRCLIB results, caches lyrics to disk, retries offline lookups automatically, saves per-song `0.1 s` offsets, and supports drag-and-drop or loading `.lrc`, `.elrc`, `.ttml`, and `.srt` files.
+- **Tune & system:** display picker, keep screen awake while music plays, live player/sync diagnostics, clear cache, crash logging, and optional launch at sign-in.
+- **Shortcuts:** `F11` fullscreen stage (`Esc` exits), `Ctrl+L` lyrics drawer, `Ctrl+Shift+C` copy lyric card, arrow keys switch styles, and global hotkeys `Ctrl+Alt+L` (toggle overlay), `Ctrl+Alt+←/→` (switch style), `Ctrl+Alt+↑/↓` (nudge ±0.1 s).
 
 ## Get it
 
@@ -30,6 +32,15 @@ dotnet run -c Release
 ```
 
 Closing the window leaves WordGlow in the tray, by the clock. To quit, right-click its icon there.
+
+## Project layout
+
+- `App/` — entry point, app controller, and system tray icon
+- `Views/` — main window XAML and code-behind
+- `Services/` — media controls, lyrics lookup/parsers (`.lrc`, `.elrc`, `.ttml`, `.srt`), offline cache & song store, keep-awake, startup & global hotkeys
+- `Visuals/` — OKLab liquid backdrop, persistent edge/window glow, ribbed-glass wallpaper, desktop overlay, palette extraction, and icon glyphs
+- `Styles/` — base `LyricStyle` registry and all 19 animated styles
+- `Diagnostics/` — built-in self-tests (`--selftest`) and snapshot renderer (`--snapshot`)
 
 ## Good to know
 

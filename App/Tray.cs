@@ -30,7 +30,14 @@ sealed class Tray : IDisposable
     /// <summary>What shows when the mouse rests on the icon.</summary>
     public void Tip(string text) => _icon.Text = text.Length <= 63 ? text : text[..62] + "…";   // Windows caps these
 
-    public void Dispose() => _icon.Dispose();
+    public void Dispose()
+    {
+        _icon.Visible = false;
+        _icon.Dispose();
+        _picture.Dispose();
+        _font.Dispose();
+        _bold.Dispose();
+    }
 
     void Fill(ContextMenuStrip menu)
     {
@@ -55,7 +62,7 @@ sealed class Tray : IDisposable
         {
             open, status, new ToolStripSeparator(),
             show, style, new ToolStripSeparator(),
-            Item("Lyrics sooner", () => _app.Nudge(0.25)), Item("Lyrics later", () => _app.Nudge(-0.25)), new ToolStripSeparator(),
+            Item("Lyrics sooner (+0.1s)", () => _app.Nudge(0.1)), Item("Lyrics later (-0.1s)", () => _app.Nudge(-0.1)), new ToolStripSeparator(),
             Item("Quit", () => System.Windows.Application.Current.Shutdown()),
         });
     }

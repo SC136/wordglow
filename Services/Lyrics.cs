@@ -16,22 +16,41 @@ public static partial class Lyrics
 {
     static readonly HttpClient Http = MakeClient();
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    static readonly Dictionary<string, IReadOnlyList<Line>?> Cache = [];
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (IReadOnlyList<Line>? Lines, bool WordTimed)> Cache = [];
+
+    public static void ClearMemoryCache() => Cache.Clear();
 
     sealed record Hit(string? TrackName, string? ArtistName, double? Duration, bool Instrumental, string? SyncedLyrics);
+    public sealed record LookupResult(IReadOnlyList<Line>? Lines, string Source, bool WordTimed);
 
     static HttpClient MakeClient()
     {
         var http = new HttpClient { BaseAddress = new Uri("https://lrclib.net/"), Timeout = TimeSpan.FromSeconds(10) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("WordGlow/0.1 (desktop lyrics overlay)");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("WordGlow/1.0 (desktop lyrics overlay)");
         return http;
     }
 
     /// <summary>Synced lyrics for a track, or null when LRCLIB has none. Throws when LRCLIB can't be reached.</summary>
-    public static async Task<IReadOnlyList<Line>?> FindAsync(string title, string artist, string album, double duration)
+    public static async Task<IReadOnlyList<Line>?> FindAsync(string title, string artist, string album, double duration) =>
+        (await FindDetailedAsync(title, artist, album, duration)).Lines;
+
+    /// <summary>Looks up synced lyrics using disk cache first, then LRCLIB, returning source and word-timing precision.</summary>
+    internal static async Task<LookupResult> FindDetailedAsync(string title, string artist, string album, double duration, SongStore? store = null)
     {
         string key = $"{artist}\n{title}\n{album}\n{Math.Round(duration)}";
-        if (Cache.TryGetValue(key, out var cached)) return cached;
+        if (Cache.TryGetValue(key, out var cached))
+            return new LookupResult(cached.Lines, cached.Lines is null ? "LRCLIB (none)" : "Memory cache", cached.WordTimed);
+
+        if (store?.ReadCachedLrc(key) is { Length: > 0 } diskLrc)
+        {
+            var diskLines = Lrc.Parse(diskLrc, duration);
+            if (diskLines.Any(l => l.Words.Count > 0))
+            {
+                bool wordTimed = Lrc.ContainsWordTags(diskLrc);
+                Cache[key] = (diskLines, wordTimed);
+                return new LookupResult(diskLines, "Disk cache", wordTimed);
+            }
+        }
 
         string clean = CleanTitle(title), first = FirstArtist(artist);
         var hit = await Exact(title, artist, album, duration)
@@ -39,9 +58,12 @@ public static partial class Lyrics
             // Video titles often read "Artist - Song", so search the title text on its own.
             ?? Best(await Search(Query(("q", title.Contains(" - ") ? clean : $"{clean} {first}"))), duration);
 
-        IReadOnlyList<Line>? lines = hit?.SyncedLyrics is { Length: > 0 } lrc ? Lrc.Parse(lrc, duration) : null;
-        Cache[key] = lines;
-        return lines;
+        string? raw = hit?.SyncedLyrics is { Length: > 0 } lrc ? lrc : null;
+        IReadOnlyList<Line>? lines = raw is null ? null : Lrc.Parse(raw, duration);
+        bool tagged = raw is not null && Lrc.ContainsWordTags(raw);
+        Cache[key] = (lines, tagged);
+        if (raw is not null) store?.WriteCachedLrc(key, raw);
+        return new LookupResult(lines, raw is null ? "LRCLIB (none)" : "LRCLIB", tagged);
     }
 
     static async Task<Hit?> Exact(string title, string artist, string album, double duration)
@@ -62,12 +84,13 @@ public static partial class Lyrics
         return await response.Content.ReadFromJsonAsync<T>(Json);
     }
 
-    /// <summary>The closest-length synced result; a different cut of the song would put every line off.</summary>
+    /// <summary>The closest-length synced result, preferring enhanced word-timed lyrics when multiple hits match.</summary>
     static Hit? Best(Hit[] hits, double duration) => hits
         .Where(h => h is { Instrumental: false, SyncedLyrics.Length: > 0 })
-        .Select(h => (Hit: h, Off: duration > 0 && h.Duration is double d ? Math.Abs(d - duration) : 0))
+        .Select(h => (Hit: h, Off: duration > 0 && h.Duration is double d ? Math.Abs(d - duration) : 0, Tagged: Lrc.ContainsWordTags(h.SyncedLyrics!)))
         .Where(x => x.Off <= 8)
-        .OrderBy(x => x.Off)
+        .OrderByDescending(x => x.Tagged)
+        .ThenBy(x => x.Off)
         .Select(x => x.Hit)
         .FirstOrDefault();
 
@@ -93,6 +116,135 @@ public static partial class Lrc
     [GeneratedRegex(@"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]")] private static partial Regex LineTag();
     [GeneratedRegex(@"<(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)>")] private static partial Regex WordTag();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
+
+    public static bool ContainsWordTags(string lrc) => WordTag().IsMatch(lrc);
+
+    /// <summary>Whether raw lyrics (.lrc, .ttml, or .srt) contain explicit per-word timing.</summary>
+    public static bool HasExplicitWordTimes(string raw)
+    {
+        if (ContainsWordTags(raw)) return true;
+        string trimmed = raw.TrimStart();
+        if (!trimmed.StartsWith('<')) return false;
+        return raw.Contains("<span", StringComparison.OrdinalIgnoreCase) && raw.Contains("begin=", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Parses timed lyrics in .lrc / .elrc, .srt, or Apple Music .ttml format.</summary>
+    public static List<Line> ParseAny(string raw, double songEnd = 0)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return [];
+        string trimmed = raw.TrimStart();
+        if (trimmed.StartsWith('<'))
+        {
+            var ttml = ParseTtml(raw, songEnd);
+            if (ttml.Count > 0) return ttml;
+        }
+        if (SrtRange().IsMatch(raw))
+        {
+            var srt = ParseSrt(raw, songEnd);
+            if (srt.Count > 0) return srt;
+        }
+        return Parse(raw, songEnd);
+    }
+
+    [GeneratedRegex(@"(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[,.](\d{3})")]
+    private static partial Regex SrtRange();
+
+    static List<Line> ParseSrt(string raw, double songEnd)
+    {
+        var blocks = Regex.Split(raw.Replace("\r\n", "\n"), @"\n{2,}");
+        var lines = new List<Line>();
+        foreach (string block in blocks)
+        {
+            var rows = block.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            int timeRow = Array.FindIndex(rows, r => SrtRange().IsMatch(r));
+            if (timeRow < 0 || timeRow + 1 >= rows.Length) continue;
+            var m = SrtRange().Match(rows[timeRow]);
+            double start = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) * 3600
+                + int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) * 60
+                + int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture)
+                + int.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture) / 1000.0;
+            double end = int.Parse(m.Groups[5].Value, CultureInfo.InvariantCulture) * 3600
+                + int.Parse(m.Groups[6].Value, CultureInfo.InvariantCulture) * 60
+                + int.Parse(m.Groups[7].Value, CultureInfo.InvariantCulture)
+                + int.Parse(m.Groups[8].Value, CultureInfo.InvariantCulture) / 1000.0;
+            string text = Spaces().Replace(string.Join(" ", rows[(timeRow + 1)..]), " ").Trim();
+            if (text.Length == 0) continue;
+            double perSyl = Math.Clamp((end - start) / Math.Max(1, Tokens(text).Sum(t => Syllables(t.Text))), 0.12, 0.6);
+            lines.Add(new Line(start, Math.Max(end, start + 0.3), text, Estimate(Tokens(text), start, Math.Max(end, start + 0.3), perSyl)));
+        }
+        return [.. lines.OrderBy(l => l.Start)];
+    }
+
+    static List<Line> ParseTtml(string raw, double songEnd)
+    {
+        try
+        {
+            var doc = System.Xml.Linq.XDocument.Parse(raw);
+            var result = new List<Line>();
+            foreach (var p in doc.Descendants().Where(e => e.Name.LocalName == "p"))
+            {
+                if (!TryTtmlTime(p.Attribute("begin")?.Value, out double start)) continue;
+                double end = TryTtmlTime(p.Attribute("end")?.Value, out double eVal) ? eVal : (songEnd > start ? songEnd : start + 4);
+                var spans = p.Elements().Where(e => e.Name.LocalName == "span" && e.Attribute("begin") is not null).ToList();
+                if (spans.Count > 0)
+                {
+                    var words = new List<Word>();
+                    foreach (var sp in spans)
+                    {
+                        string text = Spaces().Replace(sp.Value, " ").Trim();
+                        if (text.Length == 0 || !TryTtmlTime(sp.Attribute("begin")?.Value, out double ws)) continue;
+                        double we = TryTtmlTime(sp.Attribute("end")?.Value, out double weVal) ? weVal : Math.Max(ws + 0.15, end);
+                        words.Add(new Word(text, ws, Math.Max(ws, we), false));
+                    }
+                    if (words.Count > 0)
+                    {
+                        string joined = string.Join(" ", words.Select(w => w.Text));
+                        result.Add(new Line(start, Math.Max(end, words[^1].End), joined, words));
+                        continue;
+                    }
+                }
+                string plain = Spaces().Replace(p.Value, " ").Trim();
+                if (plain.Length == 0) continue;
+                double perSyl = Math.Clamp((end - start) / Math.Max(1, Tokens(plain).Sum(t => Syllables(t.Text))), 0.12, 0.6);
+                result.Add(new Line(start, Math.Max(end, start + 0.3), plain, Estimate(Tokens(plain), start, Math.Max(end, start + 0.3), perSyl)));
+            }
+            return [.. result.OrderBy(l => l.Start)];
+        }
+        catch (System.Xml.XmlException)
+        {
+            return [];
+        }
+    }
+
+    static bool TryTtmlTime(string? value, out double seconds)
+    {
+        seconds = 0;
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        string s = value.Trim();
+        if (s.EndsWith("ms", StringComparison.OrdinalIgnoreCase) && double.TryParse(s[..^2], NumberStyles.Float, CultureInfo.InvariantCulture, out double ms))
+        {
+            seconds = ms / 1000.0;
+            return true;
+        }
+        if (s.EndsWith('s') && double.TryParse(s[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double sec))
+        {
+            seconds = sec;
+            return true;
+        }
+        var parts = s.Split(':');
+        if (parts.Length is 2 or 3)
+        {
+            double total = 0;
+            foreach (string part in parts)
+            {
+                if (!double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)) return false;
+                total = total * 60 + v;
+            }
+            seconds = total;
+            return true;
+        }
+        return false;
+    }
 
     static double Seconds(Match m) =>
         int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) * 60

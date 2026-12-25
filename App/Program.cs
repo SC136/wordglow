@@ -64,6 +64,20 @@ static class Program
             return 0;
         }
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            AppPaths.LogError("DispatcherUnhandledException", e.Exception);
+            e.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            if (e.ExceptionObject is Exception ex) AppPaths.LogError("UnhandledException", ex);
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            AppPaths.LogError("UnobservedTaskException", e.Exception);
+            e.SetObserved();
+        };
         string? style = After("--style");
         bool demo = args.Contains("--demo");
         app.Startup += (_, _) =>
@@ -88,6 +102,7 @@ sealed class Controller
     readonly Overlay _overlay;
     readonly MediaWatcher _media = new();
     readonly Wallpaper _wallpaper = new();
+    readonly SongStore _songs = new();
     readonly Glow _glow;
     Tray? _tray;
     readonly Stopwatch _demoClock = Stopwatch.StartNew();
@@ -99,7 +114,8 @@ sealed class Controller
     string _key = "";
     IReadOnlyList<Line>? _lines;
     bool _polling, _inSight;
-    DateTime? _pausedSince;
+    DateTime? _pausedSince, _retryAt;
+    int _retrySeconds = 10;
     DateTime _heard;   // when a song was last playing
     string _artKey = "";   // the song whose cover is here, or is known to be missing
     (object For, BitmapSource Picture)? _glazed;
@@ -107,8 +123,11 @@ sealed class Controller
     /// <summary>Raised when anything the window shows changes: settings, colours, status or timing.</summary>
     internal event Action? Changed;
     internal Settings Settings => _settings;
+    internal SongStore Songs => _songs;
     internal Found Status { get; private set; }
     internal string State { get; private set; } = "";
+    internal string LyricSource { get; private set; } = "";
+    internal bool WordTimed { get; private set; }
     internal NowPlaying? Playing => _playing;
     internal IReadOnlyList<Line>? Lines => _lines;
     /// <summary>Where the song is, in seconds, adjusted by the timing setting.</summary>
@@ -126,14 +145,15 @@ sealed class Controller
         _demo = demo;
         _glow = new Glow(demo);
         if (style is not null) _settings = _settings with { Style = style };
-        _overlay = new Overlay(Configure(Looks.Make(_settings.Style)), _settings.Size) { Clock = SongTime };
+        _overlay = new Overlay(Configure(Looks.Make(_settings.Style)), _settings.Size) { Clock = SongTime, ScreenName = _settings.Screen };
         _restyle.Tick += (_, _) =>
         {
             _restyle.Stop();
             _overlay.Scale = _settings.Size;
+            _overlay.ScreenName = _settings.Screen;
             _overlay.Use(Configure(Looks.Make(_settings.Style)));
         };
-        if (demo) _lines = Lrc.Parse(Demo.Text, Demo.Length);
+        if (demo) { _lines = Lrc.Parse(Demo.Text, Demo.Length); LyricSource = "Demo"; }
         SetStatus(demo ? Found.Synced : Found.Nothing, demo ? "Demo lyrics" : "Nothing playing");
         // The window first: the tray icon and the overlay take most of a second to set up.
         if (openWindow) Open();
@@ -144,7 +164,8 @@ sealed class Controller
     {
         _tray = new Tray(this);
         _tray.Tip("WordGlow: " + StatusLine());
-        Application.Current.Exit += (_, _) => _tray.Dispose();   // otherwise the icon lingers until hovered
+        Hotkeys? hotkeys = Program.Profile.Length == 0 ? new Hotkeys(this) : null;
+        Application.Current.Exit += (_, _) => { Power.KeepAwake(false); hotkeys?.Dispose(); _tray.Dispose(); };   // otherwise the icon lingers until hovered
         _overlay.Show();
         _overlay.SetLines(_lines);
         // The overlay stops drawing once its words fade out; this wakes it for the next line or song.
@@ -171,6 +192,7 @@ sealed class Controller
     double SongTime()
     {
         if (!Enabled || _lines is null || Covered()) return double.NaN;
+        if (_settings.HideInFullscreen && Glow.FullScreen()) return double.NaN;
         if (_demo) return _demoClock.Elapsed.TotalSeconds % Demo.Length;
         if (_playing is { Playing: false } && DateTime.Now - _pausedSince > TimeSpan.FromSeconds(2)) return double.NaN;   // hide while paused
         return Position;
@@ -202,10 +224,15 @@ sealed class Controller
     void Decorate()
     {
         if (_demo || _playing is { Playing: true }) _heard = DateTime.Now;
-        bool on = Enabled && DateTime.Now - _heard < TimeSpan.FromSeconds(10);
-        bool ready = _demo || (_key.Length > 0 && _artKey == _key && !_restyle.IsEnabled);   // the last song's stay until the new cover is here and the lyrics wear its colours
-        _wallpaper.Show(ready && _settings.Wallpaper ? Glazed : null, on && _settings.Wallpaper);
-        _glow.Show(ready ? _overlay.Look.Colours : null, on && _settings.Glow, new WindowInteropHelper(_overlay).Handle);
+        bool holdForever = _settings.GlowHoldSeconds >= 60;
+        bool on = Enabled && (holdForever || DateTime.Now - _heard < TimeSpan.FromSeconds(Math.Clamp(_settings.GlowHoldSeconds, 2, 60)));
+        bool ready = _demo || (_key.Length > 0 && _artKey == _key && !_restyle.IsEnabled) || (holdForever && _overlay.Look.Colours is not null);
+        bool wallpaperOn = Enabled && DateTime.Now - _heard < TimeSpan.FromSeconds(10) && _settings.Wallpaper;
+        _wallpaper.Show(ready && _settings.Wallpaper ? Glazed : null, wallpaperOn);
+        bool windowHidden = _window is null || _window.WindowState == WindowState.Minimized;
+        bool glowWanted = _settings.Glow || (_settings.BorderGlow && _settings.GlowInTray && windowHidden);
+        _glow.Show(ready ? _overlay.Look.Colours : null, on && glowWanted, new WindowInteropHelper(_overlay).Handle, _settings.GlowBrightness, _settings.GlowReach);
+        Power.KeepAwake(_settings.KeepAwake && (_demo || _playing is { Playing: true }));
     }
 
     /// <summary>How hard the music hit so many seconds ago, 0 to 1.</summary>
@@ -232,7 +259,7 @@ sealed class Controller
             _playing = np;
             if (np is null)
             {
-                if (_key.Length > 0) { _key = ""; _lines = null; _overlay.SetLines(null); Recolour(null, null); SetStatus(Found.Nothing, "Nothing playing"); }
+                if (_key.Length > 0) { _key = ""; _lines = null; _retryAt = null; Offset = 0; LyricSource = ""; WordTimed = false; _overlay.SetLines(null); Recolour(null, null); SetStatus(Found.Nothing, "Nothing playing"); }
                 return;
             }
             _pausedSince = np.Playing ? null : _pausedSince ?? DateTime.Now;
@@ -240,9 +267,24 @@ sealed class Controller
             {
                 _key = np.Key;
                 _lines = null;
+                _retryAt = null;
+                _retrySeconds = 10;
+                var saved = _songs.Get(_key);
+                Offset = saved.Offset;
+                if (saved.Style.Length > 0 && Looks.Names.Contains(saved.Style) && saved.Style != _settings.Style)
+                {
+                    _settings = _settings with { Style = saved.Style };
+                    Restyle();
+                }
+                _songs.RememberTrack(_key, np.Title, np.Artist);
                 _overlay.SetLines(null);
                 _ = Load(np);
                 _ = LoadArt(np);
+            }
+            else if (_retryAt is { } due && DateTime.Now >= due)
+            {
+                _retryAt = null;
+                _ = Load(np);
             }
             _overlay.Wake();
         }
@@ -256,23 +298,88 @@ sealed class Controller
         }
     }
 
-    // shortcut: a failed lookup (offline) isn't retried until the song changes; add a timed retry if that bites.
     async Task Load(NowPlaying np)
     {
+        // Prefer a user-imported custom .lrc file when linked to this track.
+        string custom = _songs.Get(np.Key).CustomLrc;
+        if (custom.Length > 0 && File.Exists(custom))
+        {
+            try
+            {
+                string raw = await File.ReadAllTextAsync(custom);
+                var local = Lrc.ParseAny(raw, np.Duration);
+                if (np.Key != _key) return;
+                if (local.Any(l => l.Words.Count > 0))
+                {
+                    _lines = local;
+                    LyricSource = "Custom file";
+                    WordTimed = Lrc.HasExplicitWordTimes(raw);
+                    _retryAt = null;
+                    _overlay.SetLines(local);
+                    SetStatus(Found.Synced, "Lyrics synced (custom file)");
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Fall back to LRCLIB if the linked file moved or became unreadable.
+            }
+        }
+
         SetStatus(Found.Looking, "Finding lyrics");
         try
         {
-            var lines = await Lyrics.FindAsync(np.Title, np.Artist, np.Album, np.Duration);
+            var found = await Lyrics.FindDetailedAsync(np.Title, np.Artist, np.Album, np.Duration, _songs);
             if (np.Key != _key) return;   // the song changed while we were looking
-            _lines = lines;
-            _overlay.SetLines(lines);
-            if (lines is null) SetStatus(Found.Missing, "No synced lyrics for this song");
+            _lines = found.Lines;
+            LyricSource = found.Source;
+            WordTimed = found.WordTimed;
+            _retryAt = null;
+            _retrySeconds = 10;
+            _overlay.SetLines(found.Lines);
+            if (found.Lines is null) SetStatus(Found.Missing, "No synced lyrics for this song");
             else SetStatus(Found.Synced, "Lyrics synced");
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
-            if (np.Key == _key) SetStatus(Found.Failed, "Lyrics lookup failed (offline?)");
+            if (np.Key != _key) return;
+            _retryAt = DateTime.Now.AddSeconds(_retrySeconds);
+            SetStatus(Found.Failed, $"Offline — retrying in {_retrySeconds} s");
+            _retrySeconds = Math.Min(45, _retrySeconds * 2);
         }
+    }
+
+    /// <summary>Links a local .lrc file to the current track and applies it immediately.</summary>
+    internal bool ImportCustomLrc(string path)
+    {
+        if (_playing is not { } np || !File.Exists(path)) return false;
+        try
+        {
+            if (new FileInfo(path).Length > 2 * 1024 * 1024) return false;
+            string raw = File.ReadAllText(path);
+            var lines = Lrc.ParseAny(raw, np.Duration);
+            if (!lines.Any(l => l.Words.Count > 0)) return false;
+            _songs.SetCustomLrc(np.Key, path);
+            _lines = lines;
+            LyricSource = "Custom file";
+            WordTimed = Lrc.HasExplicitWordTimes(raw);
+            _retryAt = null;
+            _overlay.SetLines(lines);
+            SetStatus(Found.Synced, "Lyrics synced (custom file)");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    internal int ClearLyricsCache()
+    {
+        Lyrics.ClearMemoryCache();
+        int removed = _songs.ClearCache();
+        Changed?.Invoke();
+        return removed;
     }
 
     /// <summary>Fetches the new song's cover. The last one stays until it is here, so the colours change once.</summary>
@@ -287,11 +394,13 @@ sealed class Controller
             {
                 colours = Palette.FromArt(art);
                 picture = new BitmapImage();
+                using var stream = new MemoryStream(art);
                 picture.BeginInit();
-                picture.StreamSource = new MemoryStream(art);
+                picture.StreamSource = stream;
                 picture.DecodePixelHeight = 256;
                 picture.CacheOption = BitmapCacheOption.OnLoad;
                 picture.EndInit();
+                picture.Freeze();
             }
         }
         catch (Exception)   // a cover that can't be read is the same as none
@@ -306,10 +415,33 @@ sealed class Controller
     /// <summary>Copies the settings and the song's colours onto a style.</summary>
     internal LyricStyle Configure(LyricStyle look)
     {
-        look.Colours = _settings.Colours.Length > 0 ? Looks.Make(_settings.Colours).Own : Cover ?? look.Own;
+        var palette = _settings.Colours.Length > 0 ? Looks.Make(_settings.Colours).Own : Cover ?? look.Own;
+        if (TryHex(_settings.CustomAccent, out var accent)) palette = palette with { Accent = accent };
+        if (TryHex(_settings.CustomSecond, out var second)) palette = palette with { Second = second };
+        if (TryHex(_settings.CustomText, out var text)) palette = palette with { Text = text };
+        look.Colours = palette;
+        look.Art = _settings.Colours.Length > 0 ? null : CoverPicture;
         look.Face = Looks.Faces.Contains(_settings.Font) ? _settings.Font : "";
         look.Place = _settings.Place;
         return look;
+    }
+
+    internal static bool TryHex(string value, out System.Windows.Media.Color color)
+    {
+        color = default;
+        string s = value.Trim();
+        if (s.Length == 0) return false;
+        if (!s.StartsWith('#')) s = "#" + s;
+        if (s.Length is not (4 or 7 or 9)) return false;
+        try
+        {
+            color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(s);
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 
     void Recolour(Palette? cover, BitmapSource? picture)
@@ -344,9 +476,24 @@ sealed class Controller
 
     internal void Nudge(double by)
     {
-        Offset = Math.Round(Offset + by, 2);
+        Offset = Math.Round(Math.Clamp(Offset + by, -30, 30), 2);
+        if (_key.Length > 0) _songs.SetOffset(_key, Offset);
         Changed?.Invoke();
     }
+
+    internal bool IsStylePinned => _key.Length > 0 && _songs.Get(_key).Style == _settings.Style;
+
+    internal void TogglePinStyle()
+    {
+        if (_key.Length == 0) return;
+        _songs.SetStyle(_key, IsStylePinned ? "" : _settings.Style);
+        Changed?.Invoke();
+    }
+
+    internal Task TogglePlayPauseAsync() => _media.TogglePlayPauseAsync();
+    internal Task NextTrackAsync() => _media.NextAsync();
+    internal Task PreviousTrackAsync() => _media.PreviousAsync();
+    internal Task SeekAsync(double seconds) => _media.SeekAsync(seconds);
 
     void SetStatus(Found found, string state)
     {
@@ -364,12 +511,31 @@ sealed class Controller
 /// empty Colours mean the album cover's, and otherwise it is the style whose colours to use. Wallpaper: whether the cover goes behind the desktop icons.
 /// Glow: whether light runs round the screens.
 /// </summary>
-sealed record Settings(string Style = "Flow", string Font = "", double Size = 1, [property: JsonConverter(typeof(JsonStringEnumConverter))] Place Place = Place.Bottom, string Colours = "", bool Wallpaper = false, bool Glow = false)
+sealed record Settings(
+    string Style = "Flow",
+    string Font = "",
+    double Size = 1,
+    [property: JsonConverter(typeof(JsonStringEnumConverter))] Place Place = Place.Bottom,
+    string Colours = "",
+    bool Wallpaper = false,
+    bool Glow = false,
+    string Screen = "",
+    bool KeepAwake = false,
+    bool BorderGlow = true,
+    double BorderGlowStrength = 0.8,
+    double GlowBrightness = 0.85,
+    double GlowReach = 1.0,
+    int GlowHoldSeconds = 15,
+    bool GlowInTray = true,
+    bool HideInFullscreen = true,
+    string CustomAccent = "",
+    string CustomSecond = "",
+    string CustomText = "")
 {
     /// <summary>How version 1.0.0 saved the position. Read, but no longer written.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Top { get; init; }
 
-    static readonly string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WordGlow" + Program.Profile, "settings.json");
+    static readonly string FilePath = AppPaths.SettingsFile;
 
     public static Settings Load()
     {
@@ -388,15 +554,23 @@ sealed record Settings(string Style = "Flow", string Font = "", double Size = 1,
         var saved = JsonSerializer.Deserialize<Settings>(json) ?? new();
         if (saved.Top is bool top) saved = saved with { Place = top ? Place.Top : Place.Bottom, Top = null };
         // An older version's styles and fonts may be gone.
-        return saved with { Style = Looks.Names.Contains(saved.Style) ? saved.Style : Looks.Names[0], Font = Looks.Faces.Contains(saved.Font) ? saved.Font : "", Size = Math.Clamp(saved.Size, 0.6, 1.6) };
+        return saved with
+        {
+            Style = Looks.Names.Contains(saved.Style) ? saved.Style : Looks.Names[0],
+            Font = Looks.Faces.Contains(saved.Font) ? saved.Font : "",
+            Size = Math.Clamp(saved.Size, 0.6, 1.6),
+            BorderGlowStrength = Math.Clamp(saved.BorderGlowStrength, 0, 1),
+            GlowBrightness = Math.Clamp(saved.GlowBrightness, 0.05, 1.0),
+            GlowReach = Math.Clamp(saved.GlowReach, 0.3, 1.8),
+            GlowHoldSeconds = Math.Clamp(saved.GlowHoldSeconds, 2, 60),
+        };
     }
 
     public void Save()
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this));
+            AppPaths.WriteAtomic(FilePath, JsonSerializer.Serialize(this));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

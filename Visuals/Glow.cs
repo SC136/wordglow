@@ -30,7 +30,8 @@ sealed class Rim
     /// <summary>A beat for when there is no music, that many seconds ago.</summary>
     public static double Tap(double ago)
     {
-        double since = (Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - ago) % 0.6;
+        double raw = (Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - ago) % 0.6;
+        double since = raw < 0 ? raw + 0.6 : raw;
         return Math.Min(since / 0.05, Math.Exp(-(since - 0.05) / 0.17));
     }
 
@@ -109,23 +110,28 @@ sealed class Rim
     }
 }
 
-/// <summary>The light round a drawing of a screen, for the small desktop in the app window.</summary>
+/// <summary>The light round a drawing of a screen, for the small desktop and the app window border.</summary>
 sealed class RimView : FrameworkElement
 {
     readonly WriteableBitmap _bitmap = new(Rim.Columns, Rim.Rows, 96, 96, PixelFormats.Pbgra32, null);
     readonly Rim _rim = new();
 
+    public double Scale { get; set; } = 1;
+    public double Strength { get; set; } = 1;
+
     public void Paint(Palette palette, double dt, Func<double, double> beat)
     {
-        _rim.Paint(palette, dt, beat, 1);
+        _rim.Paint(palette, dt, beat, Math.Clamp(Strength, 0, 1));
         _bitmap.WritePixels(new Int32Rect(0, 0, Rim.Columns, Rim.Rows), _rim.Pixels, Rim.Columns * 4, 0);
     }
 
     protected override void OnRender(DrawingContext dc)
     {
+        double w = ActualWidth > 0 ? ActualWidth : Width, h = ActualHeight > 0 ? ActualHeight : Height;
+        if (double.IsNaN(w) || double.IsNaN(h) || w <= 0 || h <= 0) return;
         for (int edge = 0; edge < 4; edge++)
         {
-            var (part, place) = Rim.Edge(edge, Width, Height, 1);
+            var (part, place) = Rim.Edge(edge, w, h, Scale);
             dc.PushTransform(new MatrixTransform(place));
             dc.PushClip(new RectangleGeometry(part));
             dc.DrawImage(_bitmap, new Rect(0, 0, Rim.Columns, Rim.Rows));
@@ -153,9 +159,10 @@ sealed class Sound
     /// <summary>How hard the bass hit so many seconds ago, 0 to 1. It fades from one beat to the next.</summary>
     public double Beat(double ago)
     {
+        int at = Volatile.Read(ref _at);
         int steps = (int)(ago / Step);
         double part = ago / Step - steps;
-        return _levels[_at - steps & 127] * (1 - part) + _levels[_at - steps - 1 & 127] * part;
+        return _levels[at - steps & 127] * (1 - part) + _levels[at - steps - 1 & 127] * part;
     }
 
     /// <summary>Takes in what has played since the last call, dt seconds ago.</summary>
@@ -213,28 +220,40 @@ sealed class Sound
         _usual += (part - _usual) * 0.02;
         _peak = Math.Max(Math.Clamp((part - 0.95 * _usual - 0.1) / 0.4, 0, 1), _peak * 0.945);
         _level += Math.Min(_peak - _level, 0.22);   // a beat takes a few steps to rise, so its front is soft
-        _levels[_at + 1 & 127] = _level;
-        _at = _at + 1 & 127;
+        int next = (_at + 1) & 127;
+        _levels[next] = _level;
+        Volatile.Write(ref _at, next);
     }
 
     /// <summary>Opens whatever plays the sound now, unless that is open already.</summary>
     void Open()
     {
-        ((IMMDeviceEnumerator)new MMDeviceEnumerator()).GetDefaultAudioEndpoint(0, 1, out var device);   // eRender, eMultimedia
-        device.GetId(out string id);
-        if (_capture is not null && id == _device) return;
-        Close();
-        device.Activate(typeof(IAudioClient).GUID, 23, 0, out object client);   // CLSCTX_ALL
-        _client = (IAudioClient)client;
-        _client.GetMixFormat(out nint format);
-        (_channels, _rate) = (Marshal.ReadInt16(format, 2), Marshal.ReadInt32(format, 4));
-        bool floats = Marshal.ReadInt16(format, 14) == 32;
-        _client.Initialize(0, 0x20000, 2_000_000, 0, format, 0);   // shared, AUDCLNT_STREAMFLAGS_LOOPBACK, 0.2 seconds
-        Marshal.FreeCoTaskMem(format);
-        if (!floats) return;   // never seen: Windows mixes in floats
-        _client.GetService(typeof(IAudioCaptureClient).GUID, out object capture);
-        _client.Start();
-        (_capture, _device) = ((IAudioCaptureClient)capture, id);
+        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+        IMMDevice? device = null;
+        nint format = 0;
+        try
+        {
+            enumerator.GetDefaultAudioEndpoint(0, 1, out device);   // eRender, eMultimedia
+            device.GetId(out string id);
+            if (_capture is not null && id == _device) return;
+            Close();
+            device.Activate(typeof(IAudioClient).GUID, 23, 0, out object client);   // CLSCTX_ALL
+            _client = (IAudioClient)client;
+            _client.GetMixFormat(out format);
+            (_channels, _rate) = (Marshal.ReadInt16(format, 2), Marshal.ReadInt32(format, 4));
+            bool floats = Marshal.ReadInt16(format, 14) == 32;
+            _client.Initialize(0, 0x20000, 2_000_000, 0, format, 0);   // shared, AUDCLNT_STREAMFLAGS_LOOPBACK, 0.2 seconds
+            if (!floats) { Close(); return; }   // never seen: Windows mixes in floats
+            _client.GetService(typeof(IAudioCaptureClient).GUID, out object capture);
+            _client.Start();
+            (_capture, _device) = ((IAudioCaptureClient)capture, id);
+        }
+        finally
+        {
+            if (format != 0) Marshal.FreeCoTaskMem(format);
+            if (device is not null) Marshal.FinalReleaseComObject(device);
+            Marshal.FinalReleaseComObject(enumerator);
+        }
     }
 
     public void Close()
@@ -268,17 +287,21 @@ sealed class Glow(bool demo)
     volatile bool _on;
     volatile nint[] _windows = [];
     volatile nint _lyrics;
+    float _brightness = 0.9f;
+    float _reach = 1.0f;
     Thread? _thread;
     DateTime _started;
 
     /// <summary>How hard the music hit so many seconds ago, 0 to 1. Without music, a made-up beat.</summary>
     public double Beat(double ago) => demo || _windows.Length == 0 ? Rim.Tap(ago) : _sound.Beat(ago);
 
-    /// <summary>Lights up in a palette, or goes out. No palette means none is known yet: the light stays as it is. To be called now and then, because the taskbar comes to the front when it is used.</summary>
-    public void Show(Palette? palette, bool on, nint lyrics)
+    /// <summary>Lights up in a palette, or goes out. Keeps running on its own thread even while the app window is minimised or in the tray.</summary>
+    public void Show(Palette? palette, bool on, nint lyrics, double brightness = 0.9, double reach = 1.0)
     {
         _lyrics = lyrics;
         _palette = palette ?? _palette;
+        Volatile.Write(ref _brightness, (float)Math.Clamp(brightness, 0.05, 1.0));
+        Volatile.Write(ref _reach, (float)Math.Clamp(reach, 0.3, 1.8));
         _on = on && !FullScreen() && (palette is not null || _on);
         if (_on && _thread is not { IsAlive: true } && DateTime.Now - _started > TimeSpan.FromSeconds(3))
         {
@@ -287,13 +310,13 @@ sealed class Glow(bool demo)
             _thread.Start();
         }
         var windows = _windows;
-        if (!windows.Any(BehindTaskbar)) return;
+        if (lyrics == 0 || !windows.Any(BehindTaskbar)) return;
         SetWindowPos(lyrics, -1, 0, 0, 0, 0, 0x13);   // HWND_TOPMOST; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
         foreach (nint window in windows) SetWindowPos(window, lyrics, 0, 0, 0, 0, 0x4013);   // under the words; and SWP_ASYNCWINDOWPOS
     }
 
     /// <summary>Whether a game, film or slide show has the whole screen, or the PC is locked.</summary>
-    static bool FullScreen() => SHQueryUserNotificationState(out int state) == 0 && state is > 0 and < 5;   // QUNS_NOT_PRESENT, BUSY, RUNNING_D3D_FULL_SCREEN, PRESENTATION_MODE
+    internal static bool FullScreen() => SHQueryUserNotificationState(out int state) == 0 && state is > 0 and < 5;   // QUNS_NOT_PRESENT, BUSY, RUNNING_D3D_FULL_SCREEN, PRESENTATION_MODE
 
     static bool BehindTaskbar(nint window)
     {
@@ -320,6 +343,8 @@ sealed class Glow(bool demo)
             device.CreateSurface(Rim.Columns, Rim.Rows, 87, 1, out var surface);   // DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED
             made.Add(surface);
             var screens = Screens();
+            var edgeVisuals = new List<(IVisual Visual, int Edge, int Width, int Height, double Dpi)>();
+            double activeReach = Volatile.Read(ref _reach);
             foreach (var screen in screens)
             {
                 nint window = CreateWindowEx(0x082800A8, "STATIC", "WordGlow edge glow", 0x80000000, screen.X + (int)Program.Aside, screen.Y, screen.Width, screen.Height, 0, 0, 0, 0);   // WS_EX_NOACTIVATE | NOREDIRECTIONBITMAP | LAYERED | TOOLWINDOW | TRANSPARENT | TOPMOST, WS_POPUP
@@ -330,9 +355,10 @@ sealed class Glow(bool demo)
                 device.CreateVisual(out var root);
                 target.SetRoot(root);
                 made.AddRange([target, root]);
+                double dpi = GetDpiForWindow(window) / 96.0;
                 for (int edge = 0; edge < 4; edge++)
                 {
-                    var (part, place) = Rim.Edge(edge, screen.Width, screen.Height, GetDpiForWindow(window) / 96.0);
+                    var (part, place) = Rim.Edge(edge, screen.Width, screen.Height, dpi * activeReach);
                     device.CreateVisual(out var visual);
                     visual.SetContent(surface);
                     visual.SetBitmapInterpolationMode(1);   // linear
@@ -340,6 +366,7 @@ sealed class Glow(bool demo)
                     visual.SetClip(new() { Left = (float)part.Left, Top = 0, Right = (float)part.Right, Bottom = Rim.Rows });
                     root.AddVisual(visual, false, null);
                     made.Add(visual);
+                    edgeVisuals.Add((visual, edge, screen.Width, screen.Height, dpi));
                 }
                 SetWindowPos(window, _lyrics, 0, 0, 0, 0, 0x53);   // under the words; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW
             }
@@ -365,8 +392,19 @@ sealed class Glow(bool demo)
                     sinceCheck = 0;
                     if (!Screens().SequenceEqual(screens)) return;
                 }
+                double wantReach = Volatile.Read(ref _reach);
+                if (Math.Abs(wantReach - activeReach) > 0.005)
+                {
+                    activeReach = wantReach;
+                    foreach (var (visual, edge, sw, sh, dpi) in edgeVisuals)
+                    {
+                        var (_, place) = Rim.Edge(edge, sw, sh, dpi * activeReach);
+                        visual.SetTransform(new() { M11 = (float)place.M11, M12 = (float)place.M12, M21 = (float)place.M21, M22 = (float)place.M22, M31 = (float)place.OffsetX, M32 = (float)place.OffsetY });
+                    }
+                }
                 if (!demo) _sound.Listen(dt);
-                rim.Paint(_palette!, dt, Beat, strength * strength * (3 - 2 * strength));
+                double effective = strength * strength * (3 - 2 * strength) * Volatile.Read(ref _brightness);
+                rim.Paint(_palette!, dt, Beat, effective);
                 surface.BeginDraw(0, new Guid("6F15AAF2-D208-4E89-9AB4-489535D34F9C"), out nint texture, out var at);   // ID3D11Texture2D
                 update(context, texture, 0, new() { Left = at.X, Top = at.Y, Right = at.X + Rim.Columns, Bottom = at.Y + Rim.Rows, Back = 1 }, rim.Pixels, Rim.Columns * 4, 0);
                 Marshal.Release(texture);

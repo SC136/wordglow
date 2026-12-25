@@ -63,6 +63,35 @@ public sealed class MediaWatcher
         return copy.ToArray();
     }
 
+    public async Task TogglePlayPauseAsync()
+    {
+        try { if (await SessionAsync() is { } s) await s.TryTogglePlayPauseAsync(); }
+        catch (Exception) { }
+    }
+
+    public async Task NextAsync()
+    {
+        try { if (await SessionAsync() is { } s) await s.TrySkipNextAsync(); }
+        catch (Exception) { }
+    }
+
+    public async Task PreviousAsync()
+    {
+        try { if (await SessionAsync() is { } s) await s.TrySkipPreviousAsync(); }
+        catch (Exception) { }
+    }
+
+    public async Task SeekAsync(double seconds)
+    {
+        try
+        {
+            if (await SessionAsync() is not { } s) return;
+            var start = s.GetTimelineProperties().StartTime;
+            await s.TryChangePlaybackPositionAsync((start + TimeSpan.FromSeconds(Math.Max(0, seconds))).Ticks);
+        }
+        catch (Exception) { }
+    }
+
     /// <summary>The session that is playing, or else the one Windows' media controls show.</summary>
     async Task<GlobalSystemMediaTransportControlsSession?> SessionAsync()
     {

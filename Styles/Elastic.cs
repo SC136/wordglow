@@ -105,9 +105,20 @@ public sealed class ElasticStyle : LyricStyle
         }
         foreach (var (word, shape, leaving) in letters)
         {
-            double on = Smooth((_t - word.Start + 0.05) / 0.09), over = leaving ? 1 : Smooth((_t - word.End) / 0.25);
+            double since = _t - word.Start + 0.05;
+            double on = Smooth(since / 0.09), over = leaving ? 1 : Smooth((_t - word.End) / 0.25);
+            double flash = since is > 0 and < 0.24 ? Math.Exp(-since / 0.065) * 0.52 : 0;
             if (on < 1) dc.DrawGeometry(Solid(Palette.Fade(Colours.Text, 0.1 * (1 - on))), new Pen(Solid(Palette.Fade(Colours.Text, 0.62 * (1 - on))), 1.1) { LineJoin = PenLineJoin.Round }, shape);
-            if (on > 0) dc.DrawGeometry(Solid(Palette.Fade(Palette.Mix(Colours.Accent, Colours.Text, over), on)), null, shape);
+            if (on > 0)
+            {
+                Color baseColor = Palette.Mix(Palette.Mix(Colours.Accent, Colours.Text, over), Colors.White, flash);
+                // Soft vertical sheen gives massive poster letters a subtle sculpted surface.
+                var fill = new LinearGradientBrush(
+                    Palette.Fade(Palette.Mix(baseColor, Colors.White, 0.22), on),
+                    Palette.Fade(Palette.Mix(baseColor, Colours.Ink, 0.1), on),
+                    new Point(0, 0), new Point(0, 1));
+                dc.DrawGeometry(fill, null, shape);
+            }
         }
     }
 

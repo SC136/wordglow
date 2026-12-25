@@ -39,8 +39,8 @@ public sealed class Backdrop : Grid
         return glass;
     }
 
-    /// <summary>Draws one frame. A new palette melts in; gloom (0–1) darkens the whole field, for styles that make their own light.</summary>
-    public void Paint(Palette palette, double gloom, double t, double dt)
+    /// <summary>Draws one frame. A new palette melts in; gloom (0–1) darkens the whole field, for styles that make their own light; pulse (0–1) adds a gentle beat swell.</summary>
+    public void Paint(Palette palette, double gloom, double t, double dt, double pulse = 0)
     {
         _waited += dt;
         if (_waited < 0.03) return;   // 30 a second is plenty for colours this slow
@@ -52,7 +52,7 @@ public sealed class Backdrop : Grid
         }
         _gloom = double.IsNaN(_gloom) ? gloom : gloom + (_gloom - gloom) * Math.Exp(-dt * 5);
         _changed = Math.Min(1, _changed + dt / 0.7);
-        Fill(_pixels, _field!, _gloom, t);
+        Fill(_pixels, _field!, _gloom, t, Math.Clamp(pulse, 0, 1));
         if (_changed < 1)
         {
             int k = (int)(256 * _changed * _changed * (3 - 2 * _changed));
@@ -74,27 +74,30 @@ public sealed class Backdrop : Grid
     internal static BitmapSource Still(Palette palette)
     {
         var pixels = new int[Columns * Rows];
-        Fill(pixels, palette.Field, 0, 0);
+        Fill(pixels, palette.Field, 0, 0, 0);
         return BitmapSource.Create(Columns, Rows, 96, 96, PixelFormats.Bgr32, null, pixels, Columns * 4);
     }
 
     /// <summary>Colours the grid: each point takes the blobs near it, after the whole field is bent by slow waves so it flows like liquid.</summary>
-    static void Fill(int[] pixels, IReadOnlyList<Blob> field, double gloom, double t)
+    static void Fill(int[] pixels, IReadOnlyList<Blob> field, double gloom, double t, double pulse)
     {
         int n = field.Count;
         Span<(double X, double Y, double L, double A, double B, double Size)> blobs = stackalloc (double, double, double, double, double, double)[n];
+        double drift = 0.09 + 0.03 * pulse;
         for (int i = 0; i < n; i++)
         {
             var (l, a, b) = ToLab(field[i].Color);
-            blobs[i] = (field[i].X + 0.09 * Math.Sin(t * 0.13 + i * 2.4), field[i].Y + 0.09 * Math.Cos(t * 0.11 + i * 1.7), l, a, b, field[i].Size);
+            blobs[i] = (field[i].X + drift * Math.Sin(t * 0.13 + i * 2.4), field[i].Y + drift * Math.Cos(t * 0.11 + i * 1.7), l, a, b, field[i].Size);
         }
-        double light = 1 - gloom;
+        double light = 1 - gloom, lift = 1 + 0.14 * pulse;
         for (int row = 0, at = 0; row < Rows; row++)
         {
             double y = (row + 0.5) / Rows;
+            double cy = y - 0.5;
             for (int column = 0; column < Columns; column++, at++)
             {
                 double x = (column + 0.5) / Columns;
+                double cx = x - 0.5;
                 double u = x + 0.13 * Math.Sin(2.6 * y + 0.21 * t) + 0.05 * Math.Sin(5.7 * y - 0.17 * t + 2 * x);
                 double v = y + 0.13 * Math.Sin(2.2 * x - 0.18 * t + 1.3) + 0.05 * Math.Sin(6.1 * x + 0.23 * t);
                 double l = 0, a = 0, b = 0, total = 0;
@@ -103,7 +106,11 @@ public sealed class Backdrop : Grid
                     double dx = u - blob.X, dy = (v - blob.Y) * 0.8, d = dx * dx + dy * dy + 0.012, w = blob.Size / (d * d);
                     l += blob.L * w; a += blob.A * w; b += blob.B * w; total += w;
                 }
-                pixels[at] = FromLab(l / total * light, a / total * light, b / total * light);
+                // Soft corner vignette so centre lyrics read with extra depth and contrast.
+                double r2 = cx * cx * 2.2 + cy * cy * 2.0;
+                double vignette = 1 - Math.Clamp((r2 - 0.22) * 0.42, 0, 0.36);
+                double shade = light * lift * vignette;
+                pixels[at] = FromLab(l / total * shade, a / total * (light * Math.Sqrt(vignette)), b / total * (light * Math.Sqrt(vignette)));
             }
         }
     }

@@ -40,12 +40,13 @@ sealed class Stage : Grid
     }
 
     /// <summary>Draws one frame at song time t. Without lines, the words fade out and only the colours move.</summary>
-    public void Step(IReadOnlyList<Line>? lines, double t, double dt)
+    public void Step(IReadOnlyList<Line>? lines, double t, double dt, double pulse = 0)
     {
         if (Look is null) return;
         _age += dt;
+        Look.Pulse = pulse;
         _alpha = Overlay.Step(Look, lines, t, dt, _alpha);
-        Backdrop.Paint(Look.Colours, Look.Gloom, _age, dt);
+        Backdrop.Paint(Look.Colours, Look.Gloom, _age, dt, pulse);
     }
 }
 

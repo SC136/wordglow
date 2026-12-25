@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using FormsScreen = System.Windows.Forms.Screen;
 
 namespace WordGlow;
 
@@ -19,6 +20,8 @@ public sealed class Overlay : Window
     public LyricStyle Look { get; private set; }
     /// <summary>Text size: 1 is normal.</summary>
     public double Scale { get; set; } = 1;
+    /// <summary>Device name of the target display (empty means primary monitor).</summary>
+    public string ScreenName { get; set; } = "";
 
     public Overlay(LyricStyle look, double scale)
     {
@@ -61,14 +64,35 @@ public sealed class Overlay : Window
     /// <summary>Sizes and places the window for the style and its settings, and redraws from scratch.</summary>
     public void Fit()
     {
-        var spot = Spot(Look, Scale, SystemParameters.WorkArea);   // primary screen, minus the taskbar
+        var (areaPx, dpi) = TargetArea(ScreenName, VisualTreeHelper.GetDpi(this).DpiScaleX);
+        var area = new Rect(areaPx.Left / dpi, areaPx.Top / dpi, areaPx.Width / dpi, areaPx.Height / dpi);
+        var spot = Spot(Look, Scale, area);
         spot.X += Program.Aside;
-        double pixels = Look.RenderScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        Look.RenderScale = dpi;
         Look.Fit(spot.Size);   // before the window: resizing that draws a frame at once
         nint window = new WindowInteropHelper(this).Handle;
         if (window == 0) (Left, Top, Width, Height) = (spot.Left, spot.Top, spot.Width, spot.Height);
-        else SetWindowPos(window, 0, (int)Math.Round(spot.Left * pixels), (int)Math.Round(spot.Top * pixels), (int)Math.Round(spot.Width * pixels), (int)Math.Round(spot.Height * pixels), 0x14);   // in one go, for one redraw; SWP_NOZORDER | SWP_NOACTIVATE
+        else SetWindowPos(window, 0, (int)Math.Round(spot.Left * dpi), (int)Math.Round(spot.Top * dpi), (int)Math.Round(spot.Width * dpi), (int)Math.Round(spot.Height * dpi), 0x14);   // in one go, for one redraw; SWP_NOZORDER | SWP_NOACTIVATE
         Wake();
+    }
+
+    internal static (System.Drawing.Rectangle AreaPx, double Dpi) TargetArea(string deviceName, double fallbackDpi)
+    {
+        var screens = FormsScreen.AllScreens;
+        var chosen = deviceName.Length == 0
+            ? FormsScreen.PrimaryScreen ?? screens[0]
+            : screens.FirstOrDefault(s => string.Equals(s.DeviceName, deviceName, StringComparison.OrdinalIgnoreCase)) ?? FormsScreen.PrimaryScreen ?? screens[0];
+        double dpi = fallbackDpi;
+        try
+        {
+            var pt = new WinPoint { X = chosen.WorkingArea.Left + 10, Y = chosen.WorkingArea.Top + 10 };
+            nint mon = MonitorFromPoint(pt, 2);   // MONITOR_DEFAULTTONEAREST
+            if (mon != 0 && GetDpiForMonitor(mon, 0, out uint dx, out _) == 0 && dx > 0) dpi = dx / 96.0;
+        }
+        catch (Exception)
+        {
+        }
+        return (chosen.WorkingArea, dpi);
     }
 
     internal static Rect Spot(LyricStyle look, double scale, Rect area)
@@ -120,6 +144,9 @@ public sealed class Overlay : Window
         return alpha;
     }
 
+    [StructLayout(LayoutKind.Sequential)] struct WinPoint { public int X, Y; }
+    [DllImport("user32.dll")] static extern nint MonitorFromPoint(WinPoint pt, uint flags);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(nint monitor, int type, out uint dpiX, out uint dpiY);
     [DllImport("user32.dll")] static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hwnd, int index, int value);

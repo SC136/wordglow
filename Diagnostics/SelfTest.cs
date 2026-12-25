@@ -127,6 +127,30 @@ static class SelfTest
                     if (!Rect.Inflate(field, 1, 10).Contains(NightSkyStyle.Box(stars[a].At, stars[a].Side, inks[a], 48, 0)) || sung.Where((box, b) => b != a && box.IntersectsWith(sung[a])).Any()) clashes++;
             }
         Check(clashes == 0, $"Night Sky keeps its words on screen and off each other{(clashes > 0 ? $" ({clashes} of 560 don't)" : "")}");
+        Check(Lrc.ContainsWordTags("[00:05.00]<00:05.00>One <00:05.40>two") && !Lrc.ContainsWordTags("[00:05.00]One two"), "detects enhanced word-timed LRC tags");
+        var srt = Lrc.ParseAny("1\n00:00:01,000 --> 00:00:03,500\nHello world\n\n2\n00:00:04,000 --> 00:00:06,000\nSecond line");
+        Check(srt.Count == 2 && srt[0].Start == 1 && srt[0].Text == "Hello world" && srt[1].Start == 4, "parses SRT subtitle lyric files");
+        var ttml = Lrc.ParseAny("<tt><body><div><p begin=\"00:01.00\" end=\"00:03.00\"><span begin=\"00:01.00\" end=\"00:01.80\">Neon</span> <span begin=\"00:01.80\" end=\"00:02.90\">rain</span></p></div></body></tt>");
+        Check(ttml.Count == 1 && ttml[0].Words.Count == 2 && Math.Abs(ttml[0].Words[1].Start - 1.8) < 0.01 && Lrc.HasExplicitWordTimes("<tt><span begin=\"00:01.00\">a</span></tt>"), "parses word-timed TTML lyric files");
+        Check(Controller.TryHex("#FF55AA", out var parsedHex) && parsedHex == Color.FromRgb(0xFF, 0x55, 0xAA)
+            && Controller.TryHex("00ffcc", out var bareHex) && bareHex == Color.FromRgb(0x00, 0xFF, 0xCC)
+            && !Controller.TryHex("#ZZZ", out _) && !Controller.TryHex("12345", out _), "parses valid hex colours and rejects malformed input");
+        string testDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "WordGlowTest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new SongStore(System.IO.Path.Combine(testDir, "songs.json"), System.IO.Path.Combine(testDir, "cache"));
+            store.RememberTrack("k1", "Song A", "Artist A");
+            store.SetOffset("k1", -0.3);
+            store.SetCustomLrc("k1", "C:\\test.lrc");
+            store.WriteCachedLrc("cache-key-1", "[00:01.00]Hello world");
+            var reloaded = new SongStore(System.IO.Path.Combine(testDir, "songs.json"), System.IO.Path.Combine(testDir, "cache"));
+            Check(reloaded.Get("k1").Offset == -0.3 && reloaded.Get("k1").CustomLrc == "C:\\test.lrc" && reloaded.ReadCachedLrc("cache-key-1") == "[00:01.00]Hello world" && reloaded.ClearCache() == 1 && reloaded.CachedCount == 0,
+                "SongStore persists per-song offsets, custom .lrc links, and disk-cached lyrics atomically");
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(testDir, recursive: true); } catch { }
+        }
         Check(Pictures.Of.Keys.All(word => Pictures.Draw(word, 100) is not null), "every word in the picture list has a picture on this PC");
         foreach (var name in Looks.Names)
         {
