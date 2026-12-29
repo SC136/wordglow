@@ -112,6 +112,7 @@ sealed class Controller
     Settings _settings = Settings.Load();
     NowPlaying? _playing;
     string _key = "";
+    string? _songStyle;
     IReadOnlyList<Line>? _lines;
     bool _polling, _inSight;
     DateTime? _pausedSince, _retryAt;
@@ -123,6 +124,7 @@ sealed class Controller
     /// <summary>Raised when anything the window shows changes: settings, colours, status or timing.</summary>
     internal event Action? Changed;
     internal Settings Settings => _settings;
+    internal string ActiveStyle => _songStyle ?? _settings.Style;
     internal SongStore Songs => _songs;
     internal Found Status { get; private set; }
     internal string State { get; private set; } = "";
@@ -145,13 +147,13 @@ sealed class Controller
         _demo = demo;
         _glow = new Glow(demo);
         if (style is not null) _settings = _settings with { Style = style };
-        _overlay = new Overlay(Configure(Looks.Make(_settings.Style)), _settings.Size) { Clock = SongTime, ScreenName = _settings.Screen };
+        _overlay = new Overlay(Configure(Looks.Make(ActiveStyle)), _settings.Size) { Clock = SongTime, ScreenName = _settings.Screen };
         _restyle.Tick += (_, _) =>
         {
             _restyle.Stop();
             _overlay.Scale = _settings.Size;
             _overlay.ScreenName = _settings.Screen;
-            _overlay.Use(Configure(Looks.Make(_settings.Style)));
+            _overlay.Use(Configure(Looks.Make(ActiveStyle)));
         };
         if (demo) { _lines = Lrc.Parse(Demo.Text, Demo.Length); LyricSource = "Demo"; }
         SetStatus(demo ? Found.Synced : Found.Nothing, demo ? "Demo lyrics" : "Nothing playing");
@@ -229,9 +231,7 @@ sealed class Controller
         bool ready = _demo || (_key.Length > 0 && _artKey == _key && !_restyle.IsEnabled) || (holdForever && _overlay.Look.Colours is not null);
         bool wallpaperOn = Enabled && DateTime.Now - _heard < TimeSpan.FromSeconds(10) && _settings.Wallpaper;
         _wallpaper.Show(ready && _settings.Wallpaper ? Glazed : null, wallpaperOn);
-        bool windowHidden = _window is null || _window.WindowState == WindowState.Minimized;
-        bool glowWanted = _settings.Glow || (_settings.BorderGlow && _settings.GlowInTray && windowHidden);
-        _glow.Show(ready ? _overlay.Look.Colours : null, on && glowWanted, new WindowInteropHelper(_overlay).Handle, _settings.GlowBrightness, _settings.GlowReach);
+        _glow.Show(ready ? _overlay.Look.Colours : null, on && _settings.Glow, new WindowInteropHelper(_overlay).Handle, _settings.GlowBrightness, _settings.GlowReach);
         Power.KeepAwake(_settings.KeepAwake && (_demo || _playing is { Playing: true }));
     }
 
@@ -243,7 +243,7 @@ sealed class Controller
     {
         get
         {
-            object of = CoverPicture ?? (object)(_settings.Colours.Length > 0 ? _settings.Colours : _settings.Style);
+            object of = CoverPicture ?? (object)(_settings.Colours.Length > 0 ? _settings.Colours : ActiveStyle);
             if (_glazed is not { } made || !made.For.Equals(of)) _glazed = made = (of, Pane.Soften(CoverPicture ?? Backdrop.Still(Looks.Make((string)of).Own)));
             return made.Picture;
         }
@@ -259,7 +259,7 @@ sealed class Controller
             _playing = np;
             if (np is null)
             {
-                if (_key.Length > 0) { _key = ""; _lines = null; _retryAt = null; Offset = 0; LyricSource = ""; WordTimed = false; _overlay.SetLines(null); Recolour(null, null); SetStatus(Found.Nothing, "Nothing playing"); }
+                if (_key.Length > 0) { _key = ""; _songStyle = null; _lines = null; _retryAt = null; Offset = 0; LyricSource = ""; WordTimed = false; _overlay.SetLines(null); Recolour(null, null); SetStatus(Found.Nothing, "Nothing playing"); }
                 return;
             }
             _pausedSince = np.Playing ? null : _pausedSince ?? DateTime.Now;
@@ -271,9 +271,10 @@ sealed class Controller
                 _retrySeconds = 10;
                 var saved = _songs.Get(_key);
                 Offset = saved.Offset;
-                if (saved.Style.Length > 0 && Looks.Names.Contains(saved.Style) && saved.Style != _settings.Style)
+                string? pinned = saved.Style.Length > 0 && Looks.Names.Contains(saved.Style) ? saved.Style : null;
+                if (pinned != _songStyle)
                 {
-                    _settings = _settings with { Style = saved.Style };
+                    _songStyle = pinned;
                     Restyle();
                 }
                 _songs.RememberTrack(_key, np.Title, np.Artist);
@@ -453,6 +454,7 @@ sealed class Controller
     internal void Change(Settings settings)
     {
         if (settings == _settings) return;
+        if (settings.Style != _settings.Style) _songStyle = null;
         _settings = settings;
         _settings.Save();
         Restyle();
@@ -481,13 +483,22 @@ sealed class Controller
         Changed?.Invoke();
     }
 
-    internal bool IsStylePinned => _key.Length > 0 && _songs.Get(_key).Style == _settings.Style;
+    internal bool IsStylePinned => _key.Length > 0 && _songs.Get(_key).Style == ActiveStyle;
 
     internal void TogglePinStyle()
     {
         if (_key.Length == 0) return;
-        _songs.SetStyle(_key, IsStylePinned ? "" : _settings.Style);
-        Changed?.Invoke();
+        if (IsStylePinned)
+        {
+            _songs.SetStyle(_key, "");
+            _songStyle = null;
+            Restyle();
+        }
+        else
+        {
+            _songs.SetStyle(_key, ActiveStyle);
+            Changed?.Invoke();
+        }
     }
 
     internal Task TogglePlayPauseAsync() => _media.TogglePlayPauseAsync();

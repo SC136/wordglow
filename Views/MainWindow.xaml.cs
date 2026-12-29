@@ -36,7 +36,7 @@ public partial class MainWindow : Window
     int _drawerActive = -1;
     string _titled = "";
     double _titledAt, _sinceMoved, _shown = 1, _copiedUntil;
-    bool _fullscreen;
+    bool _fullscreen, _refreshing;
     WindowState _beforeFull = WindowState.Normal;
     (string, string, string, string, string, string, Palette?)? _staged;   // the look on stage: style, font, colours, custom hex, cover
     (string, string, string, Palette?, double, Place, bool, bool, string, string, string)? _miniatured;
@@ -214,32 +214,36 @@ public partial class MainWindow : Window
     /// <summary>Shows the current settings, song and status, and changes what is on stage when the look changed.</summary>
     void Refresh()
     {
-        var settings = _app.Settings;
-        ShowLyrics.IsChecked = _app.Enabled;
-        TextSize.Value = settings.Size;
-        (settings.Place switch { Place.Top => AtTop, Place.Middle => AtMiddle, _ => AtBottom }).IsChecked = true;
-        CoverPaper.IsChecked = settings.Wallpaper;
-        EdgeGlow.IsChecked = settings.Glow;
-        KeepAwake.IsChecked = settings.KeepAwake;
-        AppGlow.IsChecked = settings.BorderGlow;
-        GlowStrength.Value = settings.GlowBrightness;
-        GlowValue.Text = $"{Math.Round(settings.GlowBrightness * 100)}%";
-        GlowReach.Value = settings.GlowReach;
-        ReachValue.Text = $"{settings.GlowReach:0.0}×";
-        GlowHold.Value = settings.GlowHoldSeconds;
-        HoldValue.Text = settings.GlowHoldSeconds >= 60 ? "Always" : $"{settings.GlowHoldSeconds} s";
-        GlowRow.Visibility = settings.BorderGlow || settings.Glow ? Visibility.Visible : Visibility.Collapsed;
-        _rim.Visibility = settings.BorderGlow ? Visibility.Visible : Visibility.Collapsed;
-        if (!HexAccent.IsKeyboardFocused && HexAccent.Text != settings.CustomAccent) HexAccent.Text = settings.CustomAccent;
-        if (!HexSecond.IsKeyboardFocused && HexSecond.Text != settings.CustomSecond) HexSecond.Text = settings.CustomSecond;
-        if (!HexText.IsKeyboardFocused && HexText.Text != settings.CustomText) HexText.Text = settings.CustomText;
-        ResetHex.IsEnabled = settings.CustomAccent.Length > 0 || settings.CustomSecond.Length > 0 || settings.CustomText.Length > 0;
-        foreach (RadioButton screenBtn in ScreenPicker.Children) screenBtn.IsChecked = (string)screenBtn.DataContext == settings.Screen;
-        foreach (var (name, tile) in _tiles) tile.Button.IsChecked = name == settings.Style;
-        foreach (RadioButton face in Faces.Children) face.IsChecked = (string)face.DataContext == settings.Font;
-        foreach (RadioButton swatch in Swatches.Children) swatch.IsChecked = (string)swatch.DataContext == settings.Colours;
+        _refreshing = true;
+        try
+        {
+            var settings = _app.Settings;
+            string activeStyle = _app.ActiveStyle;
+            ShowLyrics.IsChecked = _app.Enabled;
+            TextSize.Value = settings.Size;
+            (settings.Place switch { Place.Top => AtTop, Place.Middle => AtMiddle, _ => AtBottom }).IsChecked = true;
+            CoverPaper.IsChecked = settings.Wallpaper;
+            EdgeGlow.IsChecked = settings.Glow;
+            KeepAwake.IsChecked = settings.KeepAwake;
+            AppGlow.IsChecked = settings.BorderGlow;
+            GlowStrength.Value = settings.GlowBrightness;
+            GlowValue.Text = $"{Math.Round(settings.GlowBrightness * 100)}%";
+            GlowReach.Value = settings.GlowReach;
+            ReachValue.Text = $"{settings.GlowReach:0.0}×";
+            GlowHold.Value = settings.GlowHoldSeconds;
+            HoldValue.Text = settings.GlowHoldSeconds >= 60 ? "Always" : $"{settings.GlowHoldSeconds} s";
+            GlowRow.Visibility = settings.BorderGlow || settings.Glow ? Visibility.Visible : Visibility.Collapsed;
+            _rim.Visibility = settings.BorderGlow ? Visibility.Visible : Visibility.Collapsed;
+            if (!HexAccent.IsKeyboardFocused && HexAccent.Text != settings.CustomAccent) HexAccent.Text = settings.CustomAccent;
+            if (!HexSecond.IsKeyboardFocused && HexSecond.Text != settings.CustomSecond) HexSecond.Text = settings.CustomSecond;
+            if (!HexText.IsKeyboardFocused && HexText.Text != settings.CustomText) HexText.Text = settings.CustomText;
+            ResetHex.IsEnabled = settings.CustomAccent.Length > 0 || settings.CustomSecond.Length > 0 || settings.CustomText.Length > 0;
+            foreach (RadioButton screenBtn in ScreenPicker.Children) screenBtn.IsChecked = (string)screenBtn.DataContext == settings.Screen;
+            foreach (var (name, tile) in _tiles) tile.Button.IsChecked = name == activeStyle;
+            foreach (RadioButton face in Faces.Children) face.IsChecked = (string)face.DataContext == settings.Font;
+            foreach (RadioButton swatch in Swatches.Children) swatch.IsChecked = (string)swatch.DataContext == settings.Colours;
 
-        var look = _app.Configure(Looks.Make(settings.Style));
+            var look = _app.Configure(Looks.Make(activeStyle));
         Faces.IsEnabled = look.OneFace;
         FaceName.Text = !look.OneFace ? $"{look.Name} mixes its own" : settings.Font.Length > 0 ? settings.Font : $"{look.Name}'s own";
         ColoursName.Text = settings.Colours.Length > 0 ? $"From {settings.Colours}" : _app.Cover is null ? $"{look.Name}'s own" : "From the album cover";
@@ -282,17 +286,22 @@ public partial class MainWindow : Window
 
         if (_staged is not null && _staged != Looking()) Restage();
         Mirror();
+        }
+        finally
+        {
+            _refreshing = false;
+        }
     }
 
     (string, string, string, string, string, string, Palette?) Looking() =>
-        (_app.Settings.Style, _app.Settings.Font, _app.Settings.Colours, _app.Settings.CustomAccent, _app.Settings.CustomSecond, _app.Settings.CustomText, _app.Cover);
+        (_app.ActiveStyle, _app.Settings.Font, _app.Settings.Colours, _app.Settings.CustomAccent, _app.Settings.CustomSecond, _app.Settings.CustomText, _app.Cover);
 
     /// <summary>Puts the chosen style on stage, clear of the controls. What was there fades out.</summary>
     void Restage()
     {
         if (!IsLoaded) return;
         _staged = Looking();
-        var look = _app.Configure(Looks.Make(_app.Settings.Style));
+        var look = _app.Configure(Looks.Make(_app.ActiveStyle));
         look.Place = Place.Stage;
         look.RenderScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         double left = LyricsToggle.IsChecked == true ? LyricsDrawer.Width + LyricsDrawer.Margin.Left + 24 : 28;
@@ -307,10 +316,11 @@ public partial class MainWindow : Window
     void Mirror()
     {
         var settings = _app.Settings;
-        var now = (settings.Style, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Place, settings.Wallpaper, settings.Glow, settings.CustomAccent, settings.CustomSecond, settings.CustomText);
+        string activeStyle = _app.ActiveStyle;
+        var now = (activeStyle, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Place, settings.Wallpaper, settings.Glow, settings.CustomAccent, settings.CustomSecond, settings.CustomText);
         if (Tune.IsChecked != true || _miniatured == now) return;
         _miniatured = now;
-        _miniature.Play(_app.Configure(Looks.Make(settings.Style)), settings.Size, settings.Wallpaper ? _app.Glazed : null, settings.Glow ? _app.Beat : null);
+        _miniature.Play(_app.Configure(Looks.Make(activeStyle)), settings.Size, settings.Wallpaper ? _app.Glazed : null, settings.Glow ? _app.Beat : null);
     }
 
     void Slide(bool open)
@@ -454,9 +464,9 @@ public partial class MainWindow : Window
         stage.Play(look);
         var line = Lrc.Parse($"[00:00.20]{name}\n[00:09.00]");
         double pose = line[0].Words[^1].Start + (line[0].Words[^1].End - line[0].Words[^1].Start) * 0.72;
-        var button = new RadioButton { GroupName = "style", Style = (Style)FindResource("Tile"), Content = stage, IsChecked = name == _app.Settings.Style, Tag = "20", Width = TileWidth + 8, Height = TileHeight + 8, Margin = new Thickness(0, 0, 6, 0), ToolTip = name };
+        var button = new RadioButton { GroupName = "style", Style = (Style)FindResource("Tile"), Content = stage, IsChecked = name == _app.ActiveStyle, Tag = "20", Width = TileWidth + 8, Height = TileHeight + 8, Margin = new Thickness(0, 0, 6, 0), ToolTip = name };
         AutomationProperties.SetName(button, name);
-        button.Checked += (_, _) => { _app.Change(_app.Settings with { Style = name }); button.BringIntoView(); };
+        button.Checked += (_, _) => { if (!_refreshing) { _app.Change(_app.Settings with { Style = name }); button.BringIntoView(); } };
         for (double t = 0; t < pose; t += 1 / 30.0) stage.Step(line, t, 1 / 30.0);   // let its motion settle
         stage.Step(line, pose, 0.5);
         button.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.35)));
@@ -693,7 +703,7 @@ public partial class MainWindow : Window
         }
         else if (e.Key is Key.Left or Key.Right && !Panel.IsKeyboardFocusWithin)
         {
-            int next = (Array.IndexOf(Looks.Names, _app.Settings.Style) + (e.Key == Key.Right ? 1 : Looks.Names.Length - 1)) % Looks.Names.Length;
+            int next = (Array.IndexOf(Looks.Names, _app.ActiveStyle) + (e.Key == Key.Right ? 1 : Looks.Names.Length - 1)) % Looks.Names.Length;
             if (_tiles.TryGetValue(Looks.Names[next], out var tile))
             {
                 tile.Button.IsChecked = true;

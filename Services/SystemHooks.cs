@@ -76,7 +76,7 @@ sealed class Hotkeys : IDisposable
 
     static void Cycle(Controller app, int step)
     {
-        int at = Math.Max(0, Array.IndexOf(Looks.Names, app.Settings.Style));
+        int at = Math.Max(0, Array.IndexOf(Looks.Names, app.ActiveStyle));
         int next = (at + step + Looks.Names.Length) % Looks.Names.Length;
         app.Change(app.Settings with { Style = Looks.Names[next] });
     }

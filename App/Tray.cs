@@ -46,7 +46,7 @@ sealed class Tray : IDisposable
         foreach (string name in Looks.Names)
         {
             var item = Item(name, () => _app.Change(_app.Settings with { Style = name }));
-            item.Checked = name == _app.Settings.Style;
+            item.Checked = name == _app.ActiveStyle;
             style.DropDownItems.Add(item);
         }
         Round(style.DropDown);
