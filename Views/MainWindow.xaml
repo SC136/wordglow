@@ -697,6 +697,8 @@
                                 <Button x:Name="ClearCache" Style="{StaticResource Small}" Content="Clear cache" ToolTip="Delete cached lyric files from disk"/>
                                 <ToggleButton x:Name="PinStyle" Style="{StaticResource Extra}" Height="28" Padding="10,0" Margin="5,6,0,0" Content="Pin style" Tag="&#xE718;" ToolTip="Remember the current style for this song"/>
                                 <ToggleButton x:Name="LaunchStartup" Style="{StaticResource Extra}" Height="28" Padding="10,0" Margin="5,6,0,0" Content="Startup" Tag="&#xE7E8;" ToolTip="Start WordGlow in the tray when you sign in to Windows"/>
+                                <ToggleButton x:Name="GlobalKeys" Style="{StaticResource Extra}" Height="28" Padding="10,0" Margin="5,6,0,0" Content="Global keys" Tag="&#xE765;" ToolTip="Enable system-wide Ctrl+Alt+L and Ctrl+Alt+arrow shortcuts (off by default to avoid clashing with editors)"/>
+                                <ToggleButton x:Name="HideFull" Style="{StaticResource Extra}" Height="28" Padding="10,0" Margin="5,6,0,0" Content="Hide in fullscreen" Tag="&#xE73F;" ToolTip="Hide desktop lyrics on a monitor that has a fullscreen app or video"/>
                             </WrapPanel>
                         </StackPanel>
                     </StackPanel>

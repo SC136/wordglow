@@ -105,6 +105,7 @@ sealed class Controller
     readonly SongStore _songs = new();
     readonly Glow _glow;
     Tray? _tray;
+    Hotkeys? _hotkeys;
     readonly Stopwatch _demoClock = Stopwatch.StartNew();
     readonly bool _demo;
     readonly DispatcherTimer _restyle = new() { Interval = TimeSpan.FromMilliseconds(350) };
@@ -166,8 +167,8 @@ sealed class Controller
     {
         _tray = new Tray(this);
         _tray.Tip("WordGlow: " + StatusLine());
-        Hotkeys? hotkeys = Program.Profile.Length == 0 ? new Hotkeys(this) : null;
-        Application.Current.Exit += (_, _) => { Power.KeepAwake(false); hotkeys?.Dispose(); _tray.Dispose(); };   // otherwise the icon lingers until hovered
+        SyncHotkeys();
+        Application.Current.Exit += (_, _) => { Power.KeepAwake(false); _hotkeys?.Dispose(); _tray.Dispose(); };   // otherwise the icon lingers until hovered
         _overlay.Show();
         _overlay.SetLines(_lines);
         // The overlay stops drawing once its words fade out; this wakes it for the next line or song.
@@ -191,10 +192,17 @@ sealed class Controller
         if (Program.Aside == 0) _window.Activate();
     }
 
+    void SyncHotkeys()
+    {
+        bool want = Program.Profile.Length == 0 && _settings.GlobalHotkeys;
+        if (want && _hotkeys is null) _hotkeys = new Hotkeys(this);
+        else if (!want && _hotkeys is not null) { _hotkeys.Dispose(); _hotkeys = null; }
+    }
+
     double SongTime()
     {
         if (!Enabled || _lines is null || Covered()) return double.NaN;
-        if (_settings.HideInFullscreen && Glow.FullScreen()) return double.NaN;
+        if (_settings.HideInFullscreen && Overlay.IsFullscreenOn(_settings.Screen)) return double.NaN;
         if (_demo) return _demoClock.Elapsed.TotalSeconds % Demo.Length;
         if (_playing is { Playing: false } && DateTime.Now - _pausedSince > TimeSpan.FromSeconds(2)) return double.NaN;   // hide while paused
         return Position;
@@ -457,6 +465,7 @@ sealed class Controller
         if (settings.Style != _settings.Style) _songStyle = null;
         _settings = settings;
         _settings.Save();
+        SyncHotkeys();
         Restyle();
     }
 
@@ -538,7 +547,8 @@ sealed record Settings(
     double GlowReach = 1.0,
     int GlowHoldSeconds = 15,
     bool GlowInTray = true,
-    bool HideInFullscreen = true,
+    bool HideInFullscreen = false,
+    bool GlobalHotkeys = false,
     string CustomAccent = "",
     string CustomSecond = "",
     string CustomText = "")

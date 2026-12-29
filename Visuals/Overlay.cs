@@ -144,7 +144,26 @@ public sealed class Overlay : Window
         return alpha;
     }
 
+    internal static bool IsFullscreenOn(string deviceName)
+    {
+        nint fg = GetForegroundWindow();
+        if (fg == 0) return false;
+        var screens = FormsScreen.AllScreens;
+        var chosen = deviceName.Length == 0
+            ? FormsScreen.PrimaryScreen ?? screens[0]
+            : screens.FirstOrDefault(s => string.Equals(s.DeviceName, deviceName, StringComparison.OrdinalIgnoreCase)) ?? FormsScreen.PrimaryScreen ?? screens[0];
+        if (!GetWindowRect(fg, out var r)) return false;
+        var cls = new System.Text.StringBuilder(32);
+        if (GetClassName(fg, cls, cls.Capacity) > 0 && cls.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
+        var b = chosen.Bounds;
+        return r.Left <= b.Left && r.Top <= b.Top && r.Right >= b.Right && r.Bottom >= b.Bottom;
+    }
+
     [StructLayout(LayoutKind.Sequential)] struct WinPoint { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct WinRect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool GetWindowRect(nint window, out WinRect rect);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(nint window, System.Text.StringBuilder name, int size);
     [DllImport("user32.dll")] static extern nint MonitorFromPoint(WinPoint pt, uint flags);
     [DllImport("shcore.dll")] static extern int GetDpiForMonitor(nint monitor, int type, out uint dpiX, out uint dpiY);
     [DllImport("user32.dll")] static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);

@@ -95,6 +95,10 @@ public partial class MainWindow : Window
         LaunchStartup.IsChecked = Startup.IsEnabled;
         LaunchStartup.Checked += (_, _) => { if (!Startup.Set(true)) LaunchStartup.IsChecked = false; };
         LaunchStartup.Unchecked += (_, _) => Startup.Set(false);
+        GlobalKeys.Checked += (_, _) => _app.Change(_app.Settings with { GlobalHotkeys = true });
+        GlobalKeys.Unchecked += (_, _) => _app.Change(_app.Settings with { GlobalHotkeys = false });
+        HideFull.Checked += (_, _) => _app.Change(_app.Settings with { HideInFullscreen = true });
+        HideFull.Unchecked += (_, _) => _app.Change(_app.Settings with { HideInFullscreen = false });
         BuildScreenPicker();
         TextSize.Value = app.Settings.Size;
         TextSize.ValueChanged += (_, e) => _app.Change(_app.Settings with { Size = Math.Round(e.NewValue, 2) });
@@ -226,6 +230,8 @@ public partial class MainWindow : Window
             EdgeGlow.IsChecked = settings.Glow;
             KeepAwake.IsChecked = settings.KeepAwake;
             AppGlow.IsChecked = settings.BorderGlow;
+            GlobalKeys.IsChecked = settings.GlobalHotkeys;
+            HideFull.IsChecked = settings.HideInFullscreen;
             GlowStrength.Value = settings.GlowBrightness;
             GlowValue.Text = $"{Math.Round(settings.GlowBrightness * 100)}%";
             GlowReach.Value = settings.GlowReach;
