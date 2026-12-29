@@ -151,6 +151,25 @@ static class SelfTest
         {
             try { System.IO.Directory.Delete(testDir, recursive: true); } catch { }
         }
+        Check(Settings.Read("{}") is { GlobalHotkeys: false, HideInFullscreen: false, Glow: false }, "global hotkeys, fullscreen hide, and edge glow all default to off");
+        var longLine = Lrc.Parse("[00:01.00]Walking through the midnight boulevard beneath a thousand silver lanterns tonight\n[00:09.00]");
+        foreach (var name in new[] { "Cassette", "Ribbon", "Branches", "Karaoke" })
+        {
+            var look = Looks.Make(name);
+            string err = "";
+            try
+            {
+                foreach (var place in new[] { Place.Bottom, Place.Top, Place.Middle, Place.Stage })
+                {
+                    look.Place = place;
+                    look.Fit(place == Place.Stage ? new Size(1120, 490) : look.Design);
+                    look.Render(longLine, 0, 4.5, 1 / 30.0);
+                    _ = Shots.Render(look.Root, 0.5);
+                }
+            }
+            catch (Exception ex) { err = ex.Message; }
+            Check(err == "", $"{name} lays out and renders a 10-word line cleanly on desktop and stage");
+        }
         Check(Pictures.Of.Keys.All(word => Pictures.Draw(word, 100) is not null), "every word in the picture list has a picture on this PC");
         foreach (var name in Looks.Names)
         {

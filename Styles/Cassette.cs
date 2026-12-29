@@ -6,8 +6,11 @@ namespace WordGlow;
 /// <summary>A retro analog cassette tape shell with spinning spoked reels, beat-reactive VU bars, and lyrics printed across its label.</summary>
 public sealed class CassetteStyle : LyricStyle
 {
+    sealed record CachedLayout(int Index, double LabelW, double TextH, double Size, List<(Geometry Shape, double Width)> Words, List<double> Widths, List<(int From, int Count)> Rows, double Gap);
+
     readonly Easel _easel;
     IReadOnlyList<Line>? _lines;
+    CachedLayout? _layout;
     int _index = -1;
     double _t;
 
@@ -26,16 +29,42 @@ public sealed class CassetteStyle : LyricStyle
     {
         Page.Children.Clear();
         _lines = null;
+        _layout = null;
         _index = -1;
     }
 
     public override void Render(IReadOnlyList<Line> lines, int index, double t, double dt)
     {
         if (Page.Children.Count == 0) Page.Children.Add(_easel);
+        if (!ReferenceEquals(lines, _lines) || index != _index) _layout = null;
         _lines = lines;
         _index = index;
         _t = t;
         _easel.InvalidateVisual();
+    }
+
+    CachedLayout GetLayout(Line line, double maxTextW, double textSpaceH)
+    {
+        if (_layout is { } c && c.Index == _index && Math.Abs(c.LabelW - maxTextW) < 0.5 && Math.Abs(c.TextH - textSpaceH) < 0.5)
+            return c;
+
+        var face = Pick("Rockwell, Georgia, Segoe UI", FontWeights.Bold);
+        double size = Math.Min(Stage ? 40 : 28, textSpaceH * 0.62);
+        while (true)
+        {
+            var words = line.Words.Select(word => Draw(word.Text, face, size)).ToList();
+            var widths = words.Select(s => s.Width).ToList();
+            double gap = size * 0.26;
+            var rows = Wrap(line.Words, widths, gap, maxTextW);
+            double totalH = rows.Count * size * 1.18;
+            bool fits = totalH <= textSpaceH && widths.Max() <= maxTextW;
+            if (fits || size <= 10.5)
+            {
+                _layout = new CachedLayout(_index, maxTextW, textSpaceH, size, words, widths, rows, gap);
+                return _layout;
+            }
+            size *= 0.88;
+        }
     }
 
     void Paint(DrawingContext dc)
@@ -43,10 +72,10 @@ public sealed class CassetteStyle : LyricStyle
         if (_lines is null || _index < 0 || _index >= _lines.Count) return;
         var line = _lines[_index];
         double w = Room.Width, h = Room.Height;
-        double cw = Math.Min(w - (Stage ? 120 : 40), Stage ? 720 : 620);
-        double ch = cw * (Stage ? 0.56 : 0.36);
+        double cw = Math.Min(w - (Stage ? 120 : 32), Stage ? 720 : 660);
+        double ch = Math.Min(h - 20, cw * (Stage ? 0.56 : 0.42));
         double x = (w - cw) / 2;
-        double y = Place switch { Place.Top => 14, Place.Bottom => h - ch - 14, _ => (h - ch) / 2 };
+        double y = Place switch { Place.Top => 10, Place.Bottom => h - ch - 10, _ => (h - ch) / 2 };
 
         // Outer dark cassette shell & subtle specular rim.
         var body = new Rect(x, y, cw, ch);
@@ -61,13 +90,13 @@ public sealed class CassetteStyle : LyricStyle
         }
 
         // Cream printed label card across the upper portion of the tape.
-        double pad = cw * 0.06;
-        double labelH = ch * (Stage ? 0.72 : 0.68);
-        var label = new Rect(x + pad, y + ch * 0.08, cw - pad * 2, labelH);
+        double pad = cw * 0.055;
+        double labelH = ch * (Stage ? 0.74 : 0.78);
+        var label = new Rect(x + pad, y + ch * 0.07, cw - pad * 2, labelH);
         dc.DrawRoundedRectangle(Solid(Color.FromRgb(0xF5, 0xEB, 0xD6)), null, label, 10, 10);
 
         // Bold accent stripe band across top of the label.
-        double stripeH = labelH * 0.14;
+        double stripeH = labelH * (Stage ? 0.14 : 0.10);
         dc.PushClip(new RectangleGeometry(label, 10, 10));
         dc.DrawRectangle(Solid(Colours.Accent), null, new Rect(label.X, label.Y, label.Width, stripeH));
         dc.DrawRectangle(Solid(Colours.Second), null, new Rect(label.X, label.Y + stripeH, label.Width, stripeH * 0.45));
@@ -75,8 +104,8 @@ public sealed class CassetteStyle : LyricStyle
 
         // Dark central tape window with two spinning spoked reels.
         double winW = label.Width * 0.74;
-        double winH = label.Height * (Stage ? 0.34 : 0.38);
-        var win = new Rect(x + (cw - winW) / 2, label.Y + labelH - winH - (Stage ? 18 : 10), winW, winH);
+        double winH = label.Height * (Stage ? 0.34 : 0.30);
+        var win = new Rect(x + (cw - winW) / 2, label.Y + labelH - winH - (Stage ? 18 : 8), winW, winH);
         dc.DrawRoundedRectangle(Solid(Color.FromRgb(0x12, 0x11, 0x14)), new Pen(Solid(Color.FromArgb(0x60, 0x00, 0x00, 0x00)), 1.5), win, winH / 2, winH / 2);
 
         double reelR = winH * 0.38;
@@ -112,41 +141,30 @@ public sealed class CassetteStyle : LyricStyle
         // Printed lyrics across the upper cream label, inked word-by-word as sung.
         if (line.Words.Count > 0)
         {
-            var face = Pick("Rockwell, Georgia, Segoe UI", FontWeights.Bold);
             double maxTextW = label.Width - 28;
             double textTop = label.Y + stripeH * 1.45 + 6;
-            double textSpaceH = Math.Max(24, win.Y - textTop - 4);
-            double size = Math.Min(Stage ? 40 : 28, textSpaceH * 0.68);
-            var set = line.Words.Select(word => Draw(word.Text, face, size)).ToList();
-            var widths = set.Select(s => s.Width).ToList();
-            double gap = size * 0.28;
-            var rows = Wrap(line.Words, widths, gap, maxTextW);
-            while (rows.Count > 2 && size > 15)
+            double textSpaceH = Math.Max(24, win.Y - textTop - 6);
+            var lay = GetLayout(line, maxTextW, textSpaceH);
+            double rowH = lay.Size * 1.18;
+            double startY = textTop + (textSpaceH - lay.Rows.Count * rowH) / 2;
+            dc.PushClip(new RectangleGeometry(new Rect(label.X + 8, textTop, label.Width - 16, textSpaceH)));
+            for (int r = 0; r < lay.Rows.Count; r++)
             {
-                size *= 0.88;
-                set = [.. line.Words.Select(word => Draw(word.Text, face, size))];
-                widths = [.. set.Select(s => s.Width)];
-                gap = size * 0.28;
-                rows = Wrap(line.Words, widths, gap, maxTextW);
-            }
-            double rowH = size * 1.18;
-            double startY = textTop + (textSpaceH - rows.Count * rowH) / 2;
-            for (int r = 0; r < rows.Count; r++)
-            {
-                var across = Across(line.Words, widths, rows[r], gap);
-                double by = startY + r * rowH + size * 0.88;
-                for (int i = 0; i < rows[r].Count; i++)
+                var across = Across(line.Words, lay.Widths, lay.Rows[r], lay.Gap);
+                double by = startY + r * rowH + lay.Size * 0.88;
+                for (int i = 0; i < lay.Rows[r].Count; i++)
                 {
-                    int idx = rows[r].From + i;
+                    int idx = lay.Rows[r].From + i;
                     var word = line.Words[idx];
                     double on = Smooth((_t - word.Start + 0.04) / 0.12);
                     double active = on * (1 - Smooth((_t - word.End) / 0.25));
                     Color ink = on > 0 ? Palette.Mix(Color.FromRgb(0x1C, 0x16, 0x14), Palette.Mix(Colours.Accent, Color.FromRgb(0x1C, 0x16, 0x14), 0.3), active) : Color.FromArgb(0x52, 0x1C, 0x16, 0x14);
                     dc.PushTransform(new TranslateTransform(label.X + label.Width / 2 + across[i], by));
-                    dc.DrawGeometry(Solid(ink), null, set[idx].Shape);
+                    dc.DrawGeometry(Solid(ink), null, lay.Words[idx].Shape);
                     dc.Pop();
                 }
             }
+            dc.Pop();
         }
     }
 }

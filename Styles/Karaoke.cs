@@ -6,8 +6,11 @@ namespace WordGlow;
 /// <summary>Classic dual-line karaoke stage with warm spotlight beams, soft bokeh dust, count-in dots, and a razor-smooth colour sweep.</summary>
 public sealed class KaraokeStyle : LyricStyle
 {
+    sealed record CachedLine(int Index, double RoomW, double Size, Geometry Shape, double Width, (Word Word, double StartX, double Width)[] Spans);
+
     readonly Easel _easel;
     IReadOnlyList<Line>? _lines;
+    CachedLine? _curCache, _nextCache;
     int _index = -1;
     double _t;
 
@@ -26,16 +29,52 @@ public sealed class KaraokeStyle : LyricStyle
     {
         Page.Children.Clear();
         _lines = null;
+        _curCache = null;
+        _nextCache = null;
         _index = -1;
     }
 
     public override void Render(IReadOnlyList<Line> lines, int index, double t, double dt)
     {
         if (Page.Children.Count == 0) Page.Children.Add(_easel);
+        if (!ReferenceEquals(lines, _lines) || index != _index)
+        {
+            _curCache = null;
+            _nextCache = null;
+        }
         _lines = lines;
         _index = index;
         _t = t;
         _easel.InvalidateVisual();
+    }
+
+    CachedLine BuildLine(Line line, int lineIndex, double baseSize, bool active)
+    {
+        var face = Pick("Segoe UI Variable Display, Segoe UI", active ? FontWeights.Black : FontWeights.SemiBold);
+        double maxW = Room.Width - (Stage ? 100 : 56);
+        double size = baseSize;
+        var (fullShape, fullW) = Draw(line.Text, face, size);
+        if (fullW > maxW && fullW > 0)
+        {
+            size *= Math.Max(0.32, maxW / fullW);
+            (fullShape, fullW) = Draw(line.Text, face, size);
+        }
+
+        var spans = new (Word, double, double)[line.Words.Count];
+        if (active)
+        {
+            double gapW = Draw(" ", face, size).Width;
+            double cursor = 0;
+            for (int i = 0; i < line.Words.Count; i++)
+            {
+                var word = line.Words[i];
+                if (i > 0 && !word.Glued) cursor += gapW;
+                double ww = Draw(word.Text, face, size).Width;
+                spans[i] = (word, cursor, ww);
+                cursor += ww;
+            }
+        }
+        return new CachedLine(lineIndex, Room.Width, size, fullShape, fullW, spans);
     }
 
     void Paint(DrawingContext dc)
@@ -45,7 +84,6 @@ public sealed class KaraokeStyle : LyricStyle
 
         if (Stage)
         {
-            // Two soft diagonal stage spotlight cones sweeping gently.
             double sway = Math.Sin(_t * 0.42) * w * 0.08;
             foreach (var (ox, col) in new[] { (w * 0.25, Colours.Accent), (w * 0.75, Colours.Second) })
             {
@@ -60,7 +98,6 @@ public sealed class KaraokeStyle : LyricStyle
                 dc.DrawGeometry(new LinearGradientBrush(Palette.Fade(col, 0.16 + 0.06 * Pulse), Palette.Fade(col, 0), new Point(0.5, 0), new Point(0.5, 1)), null, cone);
             }
 
-            // Quiet drifting bokeh orbs.
             var rng = new Random(42);
             for (int i = 0; i < 14; i++)
             {
@@ -77,7 +114,6 @@ public sealed class KaraokeStyle : LyricStyle
         double curY = Place switch { Place.Top => h * 0.38, Place.Bottom => h * 0.5, Place.Stage => h * 0.44, _ => h * 0.42 };
         double nextY = curY + (Stage ? 92 : 56);
 
-        // Verse count-in dots (3 → 2 → 1) just before the first word sings.
         if (line.Words.Count > 0 && _t < line.Words[0].Start)
         {
             double lead = line.Words[0].Start - _t;
@@ -96,55 +132,47 @@ public sealed class KaraokeStyle : LyricStyle
             }
         }
 
-        DrawLine(dc, line, curY, Stage ? 62 : 44, active: true);
-        if (nextIdx >= 0) DrawLine(dc, _lines[nextIdx], nextY, Stage ? 38 : 27, active: false);
+        if (line.Words.Count > 0)
+        {
+            if (_curCache is null || _curCache.Index != _index || Math.Abs(_curCache.RoomW - w) > 0.5)
+                _curCache = BuildLine(line, _index, Stage ? 62 : 44, active: true);
+            DrawCached(dc, _curCache, curY, active: true);
+        }
+        if (nextIdx >= 0)
+        {
+            if (_nextCache is null || _nextCache.Index != nextIdx || Math.Abs(_nextCache.RoomW - w) > 0.5)
+                _nextCache = BuildLine(_lines[nextIdx], nextIdx, Stage ? 38 : 27, active: false);
+            DrawCached(dc, _nextCache, nextY, active: false);
+        }
     }
 
-    void DrawLine(DrawingContext dc, Line line, double y, double size, bool active)
+    void DrawCached(DrawingContext dc, CachedLine lay, double y, bool active)
     {
-        if (line.Words.Count == 0) return;
-        var face = Pick("Segoe UI Variable Display, Segoe UI", active ? FontWeights.Black : FontWeights.SemiBold);
-        double maxW = Room.Width - (Stage ? 100 : 56);
-        var (fullShape, fullW) = Draw(line.Text, face, size);
-        if (fullW > maxW && fullW > 0)
-        {
-            size *= Math.Max(0.42, maxW / fullW);
-            (fullShape, fullW) = Draw(line.Text, face, size);
-        }
+        double xLeft = (Room.Width - lay.Width) / 2;
+        dc.PushTransform(new TranslateTransform(xLeft, y + lay.Size * 0.32));
 
-        double xLeft = (Room.Width - fullW) / 2;
-        dc.PushTransform(new TranslateTransform(xLeft, y + size * 0.32));
-
-        // Crisp dark outline for effortless readability on both stage and bright desktop windows.
-        dc.DrawGeometry(null, new Pen(Solid(Palette.Fade(Colors.Black, active ? (Stage ? 0.45 : 0.82) : 0.42)), size * (active ? 0.14 : 0.1)) { LineJoin = PenLineJoin.Round }, fullShape);
-        dc.DrawGeometry(Solid(Palette.Fade(Colours.Text, active ? 0.42 : 0.32)), null, fullShape);
+        dc.DrawGeometry(null, new Pen(Solid(Palette.Fade(Colors.Black, active ? (Stage ? 0.45 : 0.82) : 0.42)), lay.Size * (active ? 0.14 : 0.1)) { LineJoin = PenLineJoin.Round }, lay.Shape);
+        dc.DrawGeometry(Solid(Palette.Fade(Colours.Text, active ? 0.42 : 0.32)), null, lay.Shape);
 
         if (active)
         {
-            // Compute continuous horizontal sweep progress across the exact word widths.
-            var gapW = Draw(" ", face, size).Width;
             double sweep = 0;
-            double cursor = 0;
-            for (int i = 0; i < line.Words.Count; i++)
+            foreach (var (word, startX, ww) in lay.Spans)
             {
-                var word = line.Words[i];
-                if (i > 0 && !word.Glued) cursor += gapW;
-                double ww = Draw(word.Text, face, size).Width;
-                if (_t >= word.End) sweep = cursor + ww;
+                if (_t >= word.End) sweep = startX + ww;
                 else if (_t > word.Start)
                 {
                     double frac = Math.Clamp((_t - word.Start) / Math.Max(0.08, word.End - word.Start), 0, 1);
-                    sweep = cursor + ww * frac;
+                    sweep = startX + ww * frac;
                     break;
                 }
                 else break;
-                cursor += ww;
             }
             if (sweep > 0.5)
             {
-                dc.PushClip(new RectangleGeometry(new Rect(-20, -size * 1.4, sweep + 20, size * 2.2)));
+                dc.PushClip(new RectangleGeometry(new Rect(-20, -lay.Size * 1.4, sweep + 20, lay.Size * 2.2)));
                 var lit = new LinearGradientBrush(Colours.Accent, Palette.Mix(Colours.Second, Colors.White, 0.35), new Point(0, 0), new Point(1, 0));
-                dc.DrawGeometry(lit, null, fullShape);
+                dc.DrawGeometry(lit, null, lay.Shape);
                 dc.Pop();
             }
         }

@@ -6,7 +6,7 @@ namespace WordGlow;
 /// <summary>An organic stem grows smoothly across the screen, sprouting curved twigs, glowing leaves, and lyrics as each word is sung.</summary>
 public sealed class BranchesStyle : LyricStyle
 {
-    sealed record Bud(Word Word, double StemX, int Side, double TwigLen, Geometry Shape, double Width, double Size, double Seed);
+    sealed record Bud(Word Word, double StemX, double WordX, int Side, double TwigLen, Geometry Shape, double Width, double Size, double Seed);
 
     readonly Easel _easel;
     readonly List<Bud> _buds = [];
@@ -51,20 +51,66 @@ public sealed class BranchesStyle : LyricStyle
         var random = new Random(index * 6299 + line.Words.Count);
         var face = Pick("Georgia, Segoe UI Variable Display", FontWeights.Normal, FontStyles.Italic);
         int n = line.Words.Count;
-        double padX = Stage ? 115 : 85;
-        double usableW = Math.Max(120, Room.Width - padX * 2);
+        double sidePad = Stage ? 44 : 26;
+        double maxSpan = Math.Max(140, Room.Width - sidePad * 2);
+        double minGap = Stage ? 22 : 16;
+
+        // Split alternating words into upper (even) and lower (odd) rows and shrink until neither row overflows or overlaps.
         double baseSize = Stage ? (n > 7 ? 42 : 52) : (n > 6 ? 29 : 36);
+        List<(Geometry Shape, double Width, double Size)> shaped;
+        double[] topPos, botPos;
+        while (true)
+        {
+            shaped = new List<(Geometry, double, double)>(n);
+            for (int i = 0; i < n; i++)
+            {
+                double s = IsMinor(line.Words[i]) ? baseSize * 0.78 : baseSize;
+                var (shape, width) = Draw(Plain(line.Words[i]), face, s);
+                shaped.Add((shape, width, s));
+            }
+
+            var topIndices = Enumerable.Range(0, n).Where(i => i % 2 == 0).ToList();
+            var botIndices = Enumerable.Range(0, n).Where(i => i % 2 == 1).ToList();
+            double topNeed = topIndices.Sum(i => shaped[i].Width) + Math.Max(0, topIndices.Count - 1) * minGap;
+            double botNeed = botIndices.Sum(i => shaped[i].Width) + Math.Max(0, botIndices.Count - 1) * minGap;
+            if ((topNeed <= maxSpan && botNeed <= maxSpan) || baseSize <= 14)
+            {
+                topPos = LayoutRow(topIndices, shaped, sidePad, maxSpan, minGap);
+                botPos = LayoutRow(botIndices, shaped, sidePad, maxSpan, minGap);
+                break;
+            }
+            baseSize *= 0.88;
+        }
+
+        double[] wordXs = new double[n];
+        int ti = 0, bi = 0;
+        for (int i = 0; i < n; i++) wordXs[i] = i % 2 == 0 ? topPos[ti++] : botPos[bi++];
 
         for (int i = 0; i < n; i++)
         {
-            var word = line.Words[i];
-            double stemX = n == 1 ? Room.Width / 2 : padX + usableW * i / (n - 1);
             int side = i % 2 == 0 ? -1 : 1;
-            double twigLen = (Stage ? 70 : 44) + random.NextDouble() * (Stage ? 22 : 12);
-            double size = IsMinor(word) ? baseSize * 0.78 : baseSize;
-            var (shape, width) = Draw(Plain(word), face, size);
-            _buds.Add(new Bud(word, stemX, side, twigLen, shape, width, size, random.NextDouble() * Math.Tau));
+            double twigLen = (Stage ? 66 : 42) + random.NextDouble() * (Stage ? 20 : 12);
+            double wordX = wordXs[i];
+            double stemX = Math.Clamp(wordX, sidePad + 16, Room.Width - sidePad - 16);
+            _buds.Add(new Bud(line.Words[i], stemX, wordX, side, twigLen, shaped[i].Shape, shaped[i].Width, shaped[i].Size, random.NextDouble() * Math.Tau));
         }
+    }
+
+    static double[] LayoutRow(List<int> indices, List<(Geometry Shape, double Width, double Size)> shaped, double sidePad, double maxSpan, double minGap)
+    {
+        var centers = new double[indices.Count];
+        if (indices.Count == 0) return centers;
+        double total = indices.Sum(i => shaped[i].Width) + Math.Max(0, indices.Count - 1) * minGap;
+        double slack = Math.Max(0, maxSpan - total);
+        double gap = indices.Count > 1 ? minGap + slack / (indices.Count + 1) : 0;
+        double x = sidePad + (indices.Count > 1 ? gap : slack / 2);
+        for (int k = 0; k < indices.Count; k++)
+        {
+            double w = shaped[indices[k]].Width;
+            centers[k] = x + w / 2;
+            x += w + gap;
+        }
+        return centers;
     }
 
     double StemY(double x, double centerY) => centerY + (Stage ? 18 : 9) * Math.Sin(x / Math.Max(1, Room.Width) * Math.Tau * 0.85 + 0.4);
@@ -75,17 +121,14 @@ public sealed class BranchesStyle : LyricStyle
         double w = Room.Width, h = Room.Height;
         double centerY = h * 0.5;
 
-        // Calculate stem growth progress from the line's words.
         double startX = 24;
         double endX = w - 24;
-        double tipX = startX;
         double tFirst = _buds[0].Word.Start - 0.15;
         double tLast = _buds[^1].Word.End;
         double span = Math.Max(0.25, tLast - tFirst);
         double overall = Smooth((_t - tFirst) / span);
-        tipX = startX + (endX - startX) * Math.Max(0.06, overall);
+        double tipX = startX + (endX - startX) * Math.Max(0.06, overall);
 
-        // Faint un-grown stem guide on the stage.
         var fullStem = new StreamGeometry();
         using (var ctx = fullStem.Open())
         {
@@ -100,7 +143,6 @@ public sealed class BranchesStyle : LyricStyle
         fullStem.Freeze();
         dc.DrawGeometry(null, new Pen(Solid(Palette.Fade(Colours.Accent, 0.12)), Stage ? 2 : 1.4), fullStem);
 
-        // Growing luminous stem.
         var grownStem = new StreamGeometry();
         using (var ctx = grownStem.Open())
         {
@@ -116,24 +158,22 @@ public sealed class BranchesStyle : LyricStyle
         dc.DrawGeometry(null, new Pen(Solid(Palette.Fade(Colours.Accent, 0.25)), Stage ? 8 : 5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, grownStem);
         dc.DrawGeometry(null, new Pen(new LinearGradientBrush(Palette.Fade(Colours.Accent, 0.85), Palette.Fade(Colours.Second, 0.9), new Point(0, 0), new Point(1, 0)), Stage ? 2.8 : 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, grownStem);
 
-        // Draw each sprouting twig, pair of leaves, blossom glow, and word.
         foreach (var bud in _buds)
         {
             double since = _t - bud.Word.Start + 0.08;
             if (since <= 0) continue;
             double grow = Smooth(since / 0.26);
             double active = grow * (1 - Smooth((_t - bud.Word.End) / 0.34));
-            double sway = 3.5 * Math.Sin(_t * 1.4 + bud.Seed);
+            double sway = 3.0 * Math.Sin(_t * 1.4 + bud.Seed);
 
             var root = new Point(bud.StemX, StemY(bud.StemX, centerY));
-            var tip = new Point(bud.StemX + sway * grow, root.Y + bud.Side * bud.TwigLen * grow);
-            var ctrl = new Point(bud.StemX + bud.Side * 18 * grow, (root.Y + tip.Y) / 2);
+            var tip = new Point(bud.WordX + sway * grow, root.Y + bud.Side * bud.TwigLen * grow);
+            var ctrl = new Point(bud.StemX + bud.Side * 16 * grow, (root.Y + tip.Y) / 2);
 
             var twig = new PathGeometry([new PathFigure(root, [new QuadraticBezierSegment(ctrl, tip, true)], false)]);
             twig.Freeze();
             dc.DrawGeometry(null, new Pen(Solid(Palette.Fade(Colours.Accent, 0.68 * grow)), Stage ? 2 : 1.5) { EndLineCap = PenLineCap.Round }, twig);
 
-            // Two dainty leaves sprouting halfway up the twig.
             double leafSize = (Stage ? 13 : 9) * Smooth((since - 0.06) / 0.24) * (1 + 0.14 * Pulse);
             if (leafSize > 0.5)
             {
@@ -156,15 +196,13 @@ public sealed class BranchesStyle : LyricStyle
                 }
             }
 
-            // Glowing blossom bud right at the twig tip.
             double bloom = (Stage ? 5.5 : 4) * grow + 3.5 * active;
             dc.DrawEllipse(new RadialGradientBrush(Palette.Fade(Colours.Second, 0.55 * (0.35 + 0.65 * active)), Palette.Fade(Colours.Second, 0)), null, tip, bloom * 3.8, bloom * 3.8);
             dc.DrawEllipse(Solid(Palette.Fade(Palette.Mix(Colours.Second, Colors.White, 0.5), 0.9 * grow)), null, tip, bloom, bloom);
 
-            // Word floating cleanly beyond the blossom tip.
             double wordY = tip.Y + (bud.Side < 0 ? -bud.Size * 0.42 : bud.Size * 0.98);
-            double scale = 0.88 + 0.12 * grow + 0.1 * active;
-            double wordX = Math.Clamp(tip.X, bud.Width / 2 + 16, w - bud.Width / 2 - 16);
+            double scale = 0.88 + 0.12 * grow + 0.08 * active;
+            double wordX = Math.Clamp(bud.WordX, bud.Width / 2 + 12, w - bud.Width / 2 - 12);
 
             dc.PushTransform(new TranslateTransform(wordX, wordY));
             dc.PushTransform(new ScaleTransform(scale, scale));
