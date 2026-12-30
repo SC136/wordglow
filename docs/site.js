@@ -14,8 +14,9 @@ const lines = LINES.map(([style, words], k) => ({ id: k, style, words: words.map
 const LEAD = 0.2, ROUND = 1.2;   // the file starts a little before the song. The song goes round from this far in, so that its last word can ring on over its first beat
 let audio, tune, source, playing = false, zero = seconds();   // zero: when the song was at its start
 
+const lag = () => audio.outputLatency || audio.baseLatency || 0;
 /** How long the song has been going round, in seconds, whether it can be heard or not. */
-const now = () => Math.max(0, playing ? audio.currentTime - zero - (audio.outputLatency || audio.baseLatency || 0) : seconds() - zero);
+const now = () => Math.max(0, playing ? audio.currentTime - zero - lag() : seconds() - zero);
 /** How hard the bass hit so many seconds before a time, 0 to 1. */
 function beat(t, ago) {
   const at = ((t - ago) % LENGTH + LENGTH) % LENGTH * 50, i = Math.floor(at), level = k => BEATS.charCodeAt(k % BEATS.length) - 48;
@@ -23,34 +24,50 @@ function beat(t, ago) {
 }
 
 const label = $('.big[data-sound] > span'), say = (text, more = '') => { label.innerHTML = `${text}<span class="more">${more}</span>`; };   // small screens show the first word only
-async function toggle() {
-  if (playing) {
-    const t = now();
-    source.stop();
-    playing = false; zero = seconds() - t;   // the words go on without it
-  } else {
-    say('Loading…');
-    try {
-      audio ??= new AudioContext();
-      await audio.resume();
-      tune ??= await fetch('song.mp3').then(answer => answer.arrayBuffer()).then(data => audio.decodeAudioData(data));
-    } catch (error) {
-      console.error(error);
-      return say('No sound', ' here, sorry');
-    }
-    if (playing) return;   // pressed again while it was loading
-    source = audio.createBufferSource();
-    Object.assign(source, { buffer: tune, loop: true, loopStart: LEAD + ROUND, loopEnd: LEAD + ROUND + LENGTH });
-    source.connect(audio.destination);
-    zero = audio.currentTime + 0.08;
-    source.start(zero, LEAD);
-    playing = true;
-  }
-  say(...playing ? ['Pause', ' the song'] : ['Play', ' with sound']);
+function tell() {
+  say(...playing ? ['Mute', ' the song'] : ['Play', ' with sound']);
   document.documentElement.classList.toggle('playing', playing);
-  $('.mini').setAttribute('aria-label', playing ? 'Pause the song' : 'Play the song');
+  $('.mini').setAttribute('aria-label', playing ? 'Mute the song' : 'Play the song');
 }
-$$('[data-sound]').forEach(b => b.addEventListener('click', toggle));
+/** Lets the song be heard, from where the words are. Where the browser holds sound back until the first click, this waits for it. */
+async function play() {
+  try {
+    audio ??= new AudioContext();
+    tune ??= fetch('song.mp3').then(answer => answer.arrayBuffer()).then(data => audio.decodeAudioData(data));
+    tune.catch(() => {});   // told below, once somebody has asked for sound
+    await audio.resume();
+    if (playing) return;   // asked twice while it was waiting
+    say('Loading…');
+    const buffer = await tune;
+    if (playing) return;
+    source = new AudioBufferSourceNode(audio, { buffer, loop: true, loopStart: LEAD + ROUND, loopEnd: LEAD + ROUND + LENGTH });
+    const volume = new GainNode(audio, { gain: 0 }), at = audio.currentTime + 0.08;
+    zero = audio.currentTime - lag() - now();
+    volume.gain.setValueAtTime(0, at); volume.gain.linearRampToValueAtTime(1, at + 0.4);
+    source.connect(volume).connect(audio.destination);
+    source.start(at, LEAD + (at - zero) % LENGTH);
+    playing = true;
+  } catch (error) {
+    console.error(error);
+    tune = null;
+    return say('No sound', ' here, sorry');
+  }
+  for (const kind of ['click', 'keydown']) removeEventListener(kind, wake);
+  tell();
+}
+function mute() {
+  const t = now();
+  source.stop();
+  playing = false; zero = seconds() - t;   // the words go on without it
+  tell();
+}
+/** The first click, tap or scrolling key anywhere starts the song, except on the sound buttons, which do so themselves, and on links that leave the page. */
+function wake({ type, key, target }) {
+  const fits = type === 'click' ? !target.closest('a[href^="http"]') : /^( |Arrow|Page)/.test(key);
+  if (fits && !target.closest('[data-sound]')) play();
+}
+$$('[data-sound]').forEach(b => b.addEventListener('click', () => playing ? mute() : play()));
+document.addEventListener('visibilitychange', () => { if (playing) document.hidden ? audio.suspend() : audio.resume(); });   // no song from a tab nobody sees
 
 // ---------------------------------------------------------------- the stage and its dock
 
@@ -275,5 +292,10 @@ document.fonts.ready.then(() => requestAnimationFrame(() => setTimeout(() => {
   document.documentElement.classList.add('live');
   last = seconds(); zero = last - cut(lines[0]);
   requestAnimationFrame(frame);
+  if (!calm.matches) {
+    if (matchMedia('(hover: hover)').matches) say('Click', ' for sound');
+    for (const kind of ['click', 'keydown']) addEventListener(kind, wake);
+    play();
+  }
   setTimeout(() => wear('blob', $('[data-cover=blob] img'), 'Soft Landing', 'Velvet Abacus'), 150);
 })));
