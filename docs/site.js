@@ -7,7 +7,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');   // then nothing m
 const upright = matchMedia('(max-aspect-ratio: 1/1), (max-width: 899px) and (min-height: 541px)');   // as in site.css
 const seconds = () => performance.now() / 1000;
 
-const lines = LINES.map(([style, words], k) => ({ id: k * 2, style, words: words.map(([text, start, end]) => ({ text, start, end })) }));   // even numbers: Night Sky runs odd lines from right to left
+const lines = LINES.map(([style, words], k) => ({ id: k, style, words: words.map(([text, start, end]) => ({ text, start, end })) }));
 
 // ---------------------------------------------------------------- the song
 
@@ -70,7 +70,7 @@ hero.draw = (t, dt) => {
 };
 
 // Each style writes its own name on its tile. Where it may do so, as parts of the tile: x, y, width, height.
-const CAMEO = { flow: [0.13, -0.34, 1, 2.1], elastic: [0.1, 0.17, 0.8, 0.66], ransom: [0.02, -0.2, 0.96, 1.4], neon: [0.08, 0.03, 0.84, 1.15], led: [0, 0, 1, 1], editorial: [0.03, -0.2, 0.94, 1.4], vinyl: [0, -0.42, 1, 2.1], reel: [0, -0.42, 1, 1.84], sky: [0.04, -0.34, 0.92, 1.7] };
+const CAMEO = { flow: [0.13, -0.34, 1, 2.1], elastic: [0.1, 0.17, 0.8, 0.66], ransom: [0.02, -0.2, 0.96, 1.4], neon: [0.08, 0.03, 0.84, 1.15], led: [0, 0, 1, 1], editorial: [0.03, -0.2, 0.94, 1.4], vinyl: [0, -0.42, 1, 2.1], reel: [0, -0.03, 1, 1.06] };
 const tiles = Object.entries(CAMEO).map(([style, [x, y, w, h]], k) => {
   const button = document.createElement('button'), canvas = document.createElement('canvas'), name = document.createElement('span'), text = STYLES[style].name;
   button.type = 'button'; button.dataset.style = style; button.setAttribute('aria-pressed', false);
@@ -180,10 +180,9 @@ const WALL = {
   led: ['All@0 change@2 for@5 the@6 chorus@7', 'Mind@0 the@2 gap@3 between@6 the@8 beats@9'],
   vinyl: ['Drop@0 the@2 needle@3 and@6 stay@7', 'Spin@0 me@2 round@3 once@6 more@8'],
   reel: ['Coffee@0 and@3 rain@4 and@7 fire@8', 'A@0 train@1 back@4 home@7'],
-  sky: ['Draw@0 a@2 line@3 from@5 star@6 to@8 star@9', 'and@0 call@2 it@4 a@5 song@7'],
 };
 const wall = $$('.wall figure').map((root, k) => {
-  const style = root.dataset.style, one = { root, style, stage: new Stage($('canvas', root), { grid: [48, 30] }), lines: WALL[style].map((text, n) => beats(200 + (k * 2 + n) * 2, n * 4.8, text)) };
+  const style = root.dataset.style, one = { root, style, stage: new Stage($('canvas', root), { grid: [48, 30] }), lines: WALL[style].map((text, n) => beats(200 + k * 2 + n, n * 4.8, text)) };
   one.fit = () => { const w = root.offsetWidth, h = root.offsetHeight, caption = $('figcaption', root), side = parseFloat(getComputedStyle(caption).paddingLeft), foot = caption.offsetHeight - 58; one.stage.resize(w, h, { x: side, y: h * 0.09 + 8, w: w - 2 * side, h: h * 0.91 - foot - 22 }, budget * 0.6); };
   one.draw = (t, dt) => one.stage.play(one.lines, t + k * 0.6, dt, () => style, { length: 9.6 });
   return one;

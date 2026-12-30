@@ -5,7 +5,7 @@ import { FACES } from './glyphs.js';
 export const clamp = (x, low = 0, high = 1) => Math.min(high, Math.max(low, x));
 export const smooth = x => (x = clamp(x), x * x * (3 - 2 * x));
 const TAU = Math.PI * 2;
-const { abs, sin, cos, exp, min, max, sqrt, hypot, round, ceil, floor } = Math;
+const { abs, sin, cos, exp, min, max, sqrt, round, ceil, floor } = Math;
 
 /** Ease-out that overshoots a little and settles: for things that land. */
 const back = x => (x = clamp(x) - 1, 1 + 2.7 * x * x * x + 1.7 * x * x);
@@ -278,7 +278,7 @@ export class Stage {
    * Length: how long the song is, if it goes round. Returns that style's name.
    */
   play(lines, t, dt, pick, { length = 0, colours } = {}) {
-    const { c } = this, clock = t;
+    const { c } = this, clock = this.clock = t;   // the clock goes on when the song starts over
     if (length) {   // round and round: all lines are there once more before and after, so that each has its neighbours
       if (this.song !== lines) {
         const again = by => lines.map(line => ({ ...line, key: `${line.id} ${by}`, words: line.words.map(w => ({ ...w, start: w.start + by, end: w.end + by })) }));
@@ -375,7 +375,7 @@ function shine(c, x, y, r, colour, strength, high = r) {
 }
 const fading = seconds => function (s, scene, gone) { if (gone < seconds) { s.c.globalAlpha = 1 - smooth(gone / seconds); this.draw(s, scene); } };
 
-// ---------------------------------------------------------------- the nine styles
+// ---------------------------------------------------------------- the styles
 
 /** Lines scroll through soft focus. The one being sung comes forward and fills with light, word by word. */
 const flow = {
@@ -848,15 +848,28 @@ const vinyl = {
   },
 };
 
-/** Type on a turning drum, large rows and small. Each word flips up as it is sung, on a block of colour, and words that name something bring a picture. */
+/** A strip of film pulled through a lamp, a word to a frame. The words to come wait beside it as a dark negative; each jumps into the light as it is sung and burns in bright, over a picture if it names something. */
 const PICTURES = {};   // word to a letter of the picture face; filled in at the bottom
+const PITCH = 256, WIDE = 242, HIGH = 162, EDGE = 113, APART = 32;   // as on 35 mm film: from frame to frame, the picture, from the film's middle to its edge, and from hole to hole
+/** How the strip curves away from the lamp, every ten units along it: across, up and back, and which way it faces there. */
+const CURVE = [[0, 0, 0, 0]];
+for (let i = 1; i < 400; i++) {
+  const turn = 0.66 * (1 - exp(-(i - 0.5) / 44)), [x, y, z] = CURVE[i - 1];
+  CURVE.push([x + 10 * cos(turn), y + 1.7 * turn, z + 10 * sin(turn), turn]);
+}
+/** A frame as points: a rectangle with rounded corners, its long sides in parts so that they can bend. */
+const PLATE = [], HOLE = new Path2D();
+[[1, -1], [1, 1], [-1, 1], [-1, -1]].forEach(([x, y], k) => {
+  for (let n = 0; n < 4; n++) PLATE.push(x * (WIDE / 2 - 9) + 9 * sin((k * 3 + n) * Math.PI / 6), y * (HIGH / 2 - 9) - 9 * cos((k * 3 + n) * Math.PI / 6));
+  for (let n = 1; k % 2 && n < 8; n++) PLATE.push(x * (WIDE / 2 - 9) * (1 - n / 4), y * HIGH / 2);
+});
+HOLE.roundRect(-6.5, -8.5, 13, 17, 4);
 const reel = {
-  name: 'Reel', gloom: 0.45,
-  own: own('#E0607F', '#FFB08A', '#FBE9EE', '#1B060C', ['#A81E42', 0.02, 0.25], ['#1A0710', 0.45, 0.1], ['#5C1230', 0.95, 0.2], ['#12060A', 0.6, 0.6], ['#8E1A38', 0.05, 0.95], ['#3A0C1E', 0.95, 0.95]),
-  roll: spring(120, 17), slide: spring(160, 20), swing: spring(45, 9), lead: 0.07,
+  name: 'Reel', gloom: 0.3,
+  own: own('#3FD8A4', '#FF8A5B', '#FFF3DA', '#0B1512', ['#0C5546', 0.05, 0.1], ['#168A6B', 0.55, 0], ['#0A332E', 0.95, 0.35], ['#A8482A', 0.95, 0.98], ['#0D4238', 0.2, 0.9]),
+  roll: spring(560, 36), zoom: spring(110, 15), swing: spring(45, 9), settle: spring(315, 19), lead: 0.07,
   leave: fading(0.16),
-  settle: since => since <= 0 ? 0 : 1 - exp(-9.5 * since) * (cos(15 * since) + 0.63 * sin(15 * since)),
-  /** A row for every word, except that little ones share, and so do words sung too fast to follow one by one. */
+  /** A frame for every word, except that little ones share, and so do words sung too fast to follow one by one. */
   stack(list) {
     const rows = [], size = w => bare(w.text).length;
     for (let i = 0; i < list.length;) {
@@ -871,200 +884,102 @@ const reel = {
     }
     return rows;
   },
-  lay(s, line) {
+  /** A word's outlines, stretched and moved. */
+  put: ({ letters }, kx, ky, x, y) => letters.flatMap(l => l.rings.map(ring => ring.map((v, i) => i % 2 ? y + v * ky : x + (l.x + v) * kx))),
+  /** Sets words in capitals side by side, centred so far below a frame's middle: as tall as asked, but no wider than the frame, and a little stretched if need be. */
+  type(its, tall, middle) {
+    const all = its.map(w => set('poster', plain(w.text).toUpperCase())), xs = across(all.map(w => w.width), [0, its.length], 260);
+    const left = xs[0] + all[0].ink.l, right = xs.at(-1) + all.at(-1).ink.r, top = min(...all.map(w => w.ink.t)), foot = max(...all.map(w => w.ink.b));
+    const x = min((WIDE - 30) / (right - left), tall / (foot - top)), y = min(tall / (foot - top), x * 1.55);
+    return its.map((word, k) => ({ word, rings: this.put(all[k], x, y, (xs[k] - (left + right) / 2) * x, middle - (top + foot) / 2 * y) }));
+  },
+  frames(s, line) {
     return s.keep(`reel ${line.key ?? line.id}`, () => {
-      const { box } = s, u = min(box.h / 320, max(box.w / 700, 0.62)), big = 138 * u, radius = 250 * u, random = dice(line.id * 7919 + line.words.length), list = line.words, stack = this.stack(list), little = list.map(minor), star = stressed(list), starred = stack.findIndex(([from, count]) => star < from + count);
-      let y = 0;
-      const rows = stack.map(([from, count], r) => {
-        // The word that carries the line is big, and big and small rows take turns from there. Little words stay little.
-        const its = list.slice(from, from + count), quiet = its.every(minor);
-        let size = big * (quiet ? 0.46 : (r - starred) % 2 ? 0.58 : 1), tall, widths, xs;
-        const sets = its.map(w => set('sans', plain(w.text))), pictures = its.map(w => PICTURES[plain(w.text)]);
-        for (; ;) {
-          tall = its.map((_, k) => little[from + k] && !quiet ? size * 0.52 : size);
-          widths = sets.map((w, k) => w.width * tall[k] / 1000 + (pictures[k] ? tall[k] * 0.9 : 0));
-          xs = across(widths, [0, count], size * 0.24);
-          if (-2 * xs[0] <= box.w * 0.9 || size < 16) break;
-          size *= 0.98 * box.w * 0.9 / (-2 * xs[0]);
-        }
-        const row = { top: y, base: y + size * 0.76, cards: its.map((word, k) => {
-          const w = from + k, h = tall[k], right = xs[k] + sets[k].width * h / 1000, foot = max(0, sets[k].ink.b * h / 1000), next = list[w + 1], bend = (g, x, k) => g.rings.map(ring => Float32Array.from(ring, (v, i) => v * k + (i % 2 ? 0 : x)));
-          const picture = pictures[k] && glyph('emoji', pictures[k]), ph = h * 0.78 / 1000, middle = picture && [(picture.ink.l + picture.ink.r) / 2, (picture.ink.t + picture.ink.b) / 2];
-          return { word, until: next ? min(next.start - this.lead, word.end + 0.5) : word.end + 0.35, left: xs[k], right, size: h, foot: foot + h * 0.09, lean: (random() - 0.5) * 0.5, px: right + h * 0.58,
-            letters: sets[k].letters.map(l => ({ rings: bend(l, xs[k] + l.x * h / 1000, h / 1000), middle: xs[k] + (l.x + l.width / 2) * h / 1000 })), picture: picture && picture.rings.map(ring => Float32Array.from(ring, (v, i) => (v - middle[i % 2]) * ph)) };
-        }) };
-        row.bottom = row.base + max(...row.cards.map(card => card.foot - card.size * 0.09));
-        y = row.bottom + big * 0.24;
-        return row;
+      const list = line.words, star = stressed(list), random = dice(line.id * 7919 + list.length);
+      return this.stack(list).map(([from, count], n) => {
+        const its = list.slice(from, from + count), last = its.at(-1), quiet = its.every(minor), number = (line.id * 6 + n) % 36 + 1, k = HIGH * 0.98 / 1000, picture = PICTURES[plain(last.text)], drawn = picture && set('emoji', picture), side = random() < 0.5 ? -1 : 1;
+        return {
+          n, start: its[0].start - this.lead, rest: (list[from + count]?.start ?? last.end) - its[0].start, size: quiet ? 0.94 : star >= from && star < from + count ? 1.2 : 1, lean: (random() - 0.5) * 0.4,
+          pose: [side * (5 + 9 * random()), 14 * (random() - 0.5), 6 * (random() - 0.5)],   // every word swings the view another way
+          words: count > 1 && !quiet ? [...this.type(its.slice(0, -1), 32, 34 - HIGH / 2), ...this.type([last], 84, 22)] : this.type(its, quiet ? 62 : 118, 0),   // little words go small, above the one they lead up to
+          print: [[number % 2 ? 'SAFETY FILM' : 'WORDGLOW', -14, 6 - EDGE], [`${number}`, 14 - WIDE / 2, EDGE - 1.5], [`${number}A`, 8, EDGE - 1.5]],
+          picture: drawn && this.put(drawn, k, k, -(drawn.ink.l + drawn.ink.r) / 2 * k, -(drawn.ink.t + drawn.ink.b) / 2 * k),
+        };
       });
-      // Up to three rows stay in view, down to the newest: where that puts the drum at each row, and how each row slides to keep the words sung so far centred.
-      const tallOf = (a, b) => 2 * radius * sin(min(1.5, (rows[b].bottom - rows[a].top) / 2 / radius)), stops = rows.map((row, last) => {
-        let first = last;
-        while (first > 0 && last - first < 2 && tallOf(first - 1, last) <= box.h * 0.84) first--;
-        return [row.cards[0].word.start - 0.16, (rows[first].top + row.bottom) / 2];
-      });
-      for (const row of rows) row.slides = row.cards.map((card, k) => [card.word.start - this.lead, -(row.cards[0].left + (card.picture ? card.px + card.size * 0.35 : card.right)) / 2]);
-      const poses = list.map((w, k) => { const side = k % 2 ? -1 : 1; return [w.start - this.lead, side * (7 + 9 * random()), 14 * (random() - 0.5), -side * 3 * random()]; });
-      return { u, radius, rows, stops, poses };
     });
+  },
+  /** The frames in reach of a line, each with its place along the strip: the line's own from 0 on, with the lines round it before and after. */
+  strip(s, lines, i) {
+    const strip = [], end = (this.frames(s, lines[i]).length + 5) * PITCH;
+    let at = 0;
+    while (i > 0 && at > -6 * PITCH) at -= (this.frames(s, lines[--i]).length + 0.5) * PITCH;
+    for (; i < lines.length && at < end; i++, at += PITCH / 2) for (const frame of this.frames(s, lines[i])) { strip.push({ ...frame, at }); at += PITCH; }
+    return strip;
   },
   draw(s, { lines, i, t }) {
-    const { c, box, pal } = s, { u, radius, rows, stops, poses } = this.lay(s, lines[i]), roll = follow(this.roll, stops, t), pose = n => follow(this.swing, [[-1e9, 0], ...poses.map(p => [p[0], p[n]])], t) * Math.PI / 180;
-    const yaw = pose(1) + 0.052 * sin(t * 0.9), pitch = pose(2) + 0.035 * sin(t * 0.7 + 1), lean = pose(3), [cy, sy, cp, sp, cl, sl] = [cos(yaw), sin(yaw), cos(pitch), sin(pitch), cos(lean), sin(lean)];
-    // Pale accents, such as yellow, carry dark type; the rest are deepened until white reads on them.
-    const pale = (0.3 * pal.accent[0] ** 2 + 0.59 * pal.accent[1] ** 2 + 0.11 * pal.accent[2] ** 2) / 65025 > 0.48, block = pale ? pal.accent : mix(pal.accent, pal.ink, 0.2), hot = pale ? pal.ink : WHITE, sung = mix(pal.accent, pal.text, 0.4), alpha = c.globalAlpha;
-    for (const row of rows) {
-      const turn = abs((row.top + row.bottom) / 2 - roll) / radius, fade = 1 - smooth((turn - 0.75) / 0.45);
-      if (turn > 1.3 || fade < 0.01 || t < row.slides[0][0]) continue;
-      const shift = follow(this.slide, row.slides, t);
-      /** Where a point of the row shows: so far across, so far below the baseline, and so far out from the drum's face. */
-      const see = (x, y, rise = 0) => {
-        x += shift;
-        const angle = (row.base + y - roll) / radius, r = radius + rise - x * x / (1900 * u);   // the drum is a barrel: its ends fall away
-        const y0 = r * sin(angle), z0 = radius - r * cos(angle), x1 = x * cl - y0 * sl, y1 = x * sl + y0 * cl, x2 = x1 * cy + z0 * sy, z2 = -x1 * sy + z0 * cy, y3 = y1 * cp - z2 * sp, z3 = y1 * sp + z2 * cp, k = 1 / (1 + z3 / (950 * u));
-        return [box.x + box.w / 2 + x2 * k, box.y + box.h / 2 + y3 * k];
-      };
-      const fill = (shapes, colour, bend) => {
-        c.beginPath();
-        for (const ring of shapes) { for (let i = 0; i < ring.length; i += 2) { const [x, y] = bend(ring[i], ring[i + 1]); i ? c.lineTo(x, y) : c.moveTo(x, y); } c.closePath(); }
-        c.fillStyle = css(colour); c.fill();
-      };
-      for (const card of row.cards) {
-        const since = t - card.word.start + this.lead;
-        if (since <= 0) continue;
-        const middle = card.size * -0.36, flipped = x => since > 1 ? 1 : this.settle(since - 0.08 * (x - card.left) / (card.right - card.left));   // a word flips up from left to right, like flaps on a station board
-        const bend = (x, y) => { const turn = 1.5 * (1 - flipped(x)), up = y - middle; return see(x, middle + up * cos(turn), -up * sin(turn) + 60 * u * turn); };
-        c.globalAlpha = alpha * fade * min(1, since / 0.05);
-        const pad = card.size * 0.1, wide = card.right - card.left + 2 * pad, from = card.left - pad + wide * smooth((t - card.until) / 0.16), to = card.left - pad + wide * smooth(since / 0.16);
-        if (to - from > 0.5) {
-          const edge = [], parts = 12;
-          for (let n = 0; n <= parts; n++) edge.push(from + (to - from) * n / parts, card.size * -0.81);
-          for (let n = 0; n <= parts; n++) edge.push(to - (to - from) * n / parts, card.foot);
-          fill([edge], block, bend);
-        }
-        const up = card.letters.filter(l => flipped(l.middle) > 0.05), on = l => l.middle >= from && l.middle <= to;
-        fill(up.filter(l => !on(l)).flatMap(l => l.rings), sung, bend);
-        fill(up.filter(on).flatMap(l => l.rings), hot, bend);
-        if (!card.picture || since < 0.1) continue;
-        // The picture spins in just after, floating a little off the drum.
-        const grown = this.settle(since - 0.1), spin = 2.8 * (1 - grown) + 1.6 * card.lean, tilt = card.lean + 0.07 * sin(t * 2.3 + card.lean * 40);
-        c.globalAlpha = alpha * fade * min(1, (since - 0.1) / 0.05);
-        fill(card.picture, block, (px, py) => { const x = grown * (px * cos(tilt) - py * sin(tilt)), y = grown * (px * sin(tilt) + py * cos(tilt)); return see(card.px + x * cos(spin), middle + y, 22 * u + x * sin(spin)); });
-      }
-    }
-    c.globalAlpha = alpha;
-  },
-};
-
-/** Every line is a constellation: a spark runs from star to star, and each word is large while it is sung, then small beside its star. */
-const sky = {
-  name: 'Night Sky', gloom: 0.42,
-  own: own('#C3B2F5', '#F2B3CB', '#F4F0FA', '#0F0C1A', ['#142A5C', 0.02, 0.1], ['#3B2A5E', 0.45, 0.3], ['#6E3560', 0.95, 0.35], ['#1B2350', 0.15, 0.95], ['#7A3A5E', 0.95, 0.95], ['#40295A', 0.6, 0.75]),
-  pan: spring(14, 7), lead: 0.07, small: 0.42,
-  /** A star's radius, its word's scale, and how far below the star the word's baseline is. */
-  stand(ink, side, big, past, grown = 1) {
-    const scale = grown * (1 - (1 - this.small) * past), radius = big * 0.4 * grown * (1 - 0.46 * past), gap = big * 0.45 * scale;
-    return [radius, scale, side > 0 ? radius + gap - ink.t * scale : -radius - gap - ink.b * scale];
-  },
-  /** What a word covers, being sung (past = 0) or sung (1), with some room round it. */
-  box({ x, y, side }, ink, big, past, rx = 0, ry = 0) {
-    const [, scale, down] = this.stand(ink, side, big, past);
-    return [x + ink.l * scale - rx, y + down + ink.t * scale - ry, x + ink.r * scale + rx, y + down + ink.b * scale + ry];
-  },
-  /** How badly a constellation is laid out: words over words, stars or lines, words out of the field, sharp turns, uneven steps, a flat path. */
-  faults(stars, inks, field, big, step) {
-    const n = stars.length, meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3], holds = (a, x, y) => x > a[0] && x < a[2] && y > a[1] && y < a[3];
-    const crosses = (a, b, box) => { for (let k = 0; k < 25; k++) if (holds(box, a.x + (b.x - a.x) * k / 24, a.y + (b.y - a.y) * k / 24)) return true; return false; };
-    let faults = 0;
-    for (let i = 0; i < n; i++) {
-      const large = this.box(stars[i], inks[i], big, 0, big * 0.2, big * 0.12), small = this.box(stars[i], inks[i], big, 1, big * 0.16, big * 0.1), whole = this.box(stars[i], inks[i], big, 0);
-      faults += 4 * (max(0, field.y - min(whole[1], stars[i].y - big * 0.4)) + max(0, max(whole[3], stars[i].y + big * 0.4) - field.y - field.h)) + 4 * (max(0, field.x - whole[0]) + max(0, whole[2] - field.x - field.w));
-      for (let j = 0; j < n; j++) {
-        const other = this.box(stars[j], inks[j], big, 1), there = j < i && (meet(large, j === i - 1 ? this.box(stars[j], inks[j], big, 0.4) : other) || holds(large, stars[j].x, stars[j].y));
-        if (there || j !== i && (meet(small, other) || holds(small, stars[j].x, stars[j].y) || hypot(stars[j].x - stars[i].x, stars[j].y - stars[i].y) < big * 0.9)) faults += 40;
-        if (j > 0 && (j <= i + 1 && crosses(stars[j - 1], stars[j], large) || crosses(stars[j - 1], stars[j], small))) faults += 25;
-      }
-      if (i > 0) faults += 5 * abs(Math.log(hypot(stars[i].x - stars[i - 1].x, stars[i].y - stars[i - 1].y) / (step * 1.15)));
-    }
-    if (n > 1) faults += 14 * max(0, 0.6 - (max(...stars.map(s => s.y)) - min(...stars.map(s => s.y))) / field.h);
-    return faults;
-  },
-  /** Finds places for a line's stars: the best of many random paths across the field. Every other line runs from right to left. */
-  chart(s, line) {
-    return s.keep(`sky ${line.key ?? line.id}`, () => {
-      const { box } = s, big = min(box.h / 340, max(box.w / 900, 0.55)) * 74, k = big / 1000, field = { x: box.x + box.w * 0.02, y: box.y, w: box.w * 0.96, h: box.h }, n = line.words.length, random = dice(line.id * 7919 + 3), step = min(field.w / n, big * 3.6), way = line.id % 2 ? -1 : 1;
-      const shapes = line.words.map(w => { const one = set('semi', plain(w.text)), fit = min(1, field.w * (n > 1 ? 0.6 : 0.96) / (one.width * k)), half = (one.ink.r - one.ink.l) * k * fit / 2; return { path: one.path, k: k * fit, dx: (one.ink.l + one.ink.r) / 2, ink: { l: -half, r: half, t: one.ink.t * k * fit, b: one.ink.b * k * fit } }; }), inks = shapes.map(shape => shape.ink);
-      let best, least = Infinity;
-      for (let attempt = 0; attempt < 900 && least > 1; attempt++) {
-        const only = attempt < 60 ? -1 : floor(random() * n), stars = best && only >= 0 ? best.map(star => ({ ...star })) : inks.map(() => ({}));   // the first tries are all new; the later ones move one star of the best
-        for (let i = 0; i < n; i++) if (only < 0 || only === i) { stars[i].x = clamp(field.x + field.w / 2 + (i + (n > 1 ? 0.7 * (random() - 0.5) : 0) - (n - 1) / 2) * way * step, field.x + inks[i].r, field.x + field.w - inks[i].r); stars[i].y = field.y + field.h * (n > 1 ? random() : 0.3); }
-        for (let i = 0; i < n; i++) if (only < 0 || only === i) stars[i].side = (stars[i].y < (stars[max(0, i - 1)].y + stars[min(n - 1, i + 1)].y) / 2) === (random() < 0.85) ? -1 : 1;   // most words stand on the side the lines don't come from
-        const faults = this.faults(stars, inks, field, big, step);
-        if (faults < least) [least, best] = [faults, stars];
-      }
-      return { big, stars: best.map((star, i) => ({ ...star, ...shapes[i], word: line.words[i] })) };
-    });
-  },
-  spike(c, x, y, wide, high, waist) {
-    const w = high * waist;
-    c.beginPath();
-    [[0, -high], [w, -w], [wide, 0], [w, w], [0, high], [-w, w], [-wide, 0], [-w, -w]].forEach(([dx, dy]) => c.lineTo(x + dx, y + dy));
-    c.closePath(); c.fill();
-  },
-  /** One constellation, and how far it has faded and drifted up. */
-  shine(s, line, t, gone) {
-    const { c, pal } = s, { big, stars } = this.chart(s, line), shown = 1 - gone, alpha = c.globalAlpha;
-    c.save();
-    c.translate(0, -24 * smooth(gone));
-    c.lineCap = 'round';
-    stars.forEach((to, i) => {
-      if (!i) return;
-      const from = stars[i - 1], travel = clamp((to.word.start - from.word.start) * 0.8, 0.05, 0.34), since = t - to.word.start + this.lead, run = smooth((since + travel) / travel);
-      if (run <= 0) return;
-      const x = from.x + (to.x - from.x) * run, y = from.y + (to.y - from.y) * run, lit = shown * (1 - smooth(since / 0.14)), line1 = (ax, ay, stroke, width) => { c.strokeStyle = stroke; c.lineWidth = width; c.beginPath(); c.moveTo(ax, ay); c.lineTo(x, y); c.stroke(); };
-      line1(from.x, from.y, css(pal.text, 0.42 * shown), big * 0.034);
-      if (lit <= 0) return;
-      // A spark draws the line, and goes out as the star comes on.
-      const back1 = max(0, run - 0.5), tx = from.x + (to.x - from.x) * back1, ty = from.y + (to.y - from.y) * back1, g = c.createLinearGradient(tx, ty, x, y);
-      g.addColorStop(0, css(pal.text, 0)); g.addColorStop(1, css(pal.text, lit));
-      line1(tx, ty, g, big * 0.06);
-      shine(c, x, y, big * 0.6, pal.accent, 0.9 * lit);
-      c.fillStyle = css(pal.text, lit); c.beginPath(); c.arc(x, y, big * 0.055, 0, TAU); c.fill();
-    });
-    stars.forEach((star, i) => {
-      const since = t - star.word.start + this.lead, next = stars[i + 1], past = next ? smooth((t - next.word.start + this.lead) / 0.36) : 0, light = smooth(since / 0.1) * shown;
-      if (light <= 0) return;
-      const [radius, scale, down] = this.stand(star.ink, star.side, big, past, back(since / 0.42)), flash = exp(-5 * since), twinkle = radius * (1 + 0.07 * past * sin(t * 2.1 + i * 2));
-      shine(c, star.x, star.y, radius * (3.6 + 1.8 * flash), pal.accent, light * (0.62 - 0.3 * past + 0.38 * flash));
-      c.fillStyle = css(pal.text, light * (0.35 * (1 - past) + 0.5 * flash)); this.spike(c, star.x, star.y, radius * (1.7 + 2.4 * flash), radius * (1.5 + 0.4 * flash), 0.03);
-      c.fillStyle = css(pal.text, light); this.spike(c, star.x, star.y, twinkle, twinkle, 0.27);
-      c.save();
-      c.translate(star.x, star.y + down); c.scale(scale * star.k, scale * star.k); c.translate(-star.dx, 0);
-      c.fillStyle = css(mix(pal.text, pal.accent, 0.3 * past), light * (1 - 0.12 * past)); c.fill(star.path);
-      c.restore();
-    });
-    c.restore();
-    c.globalAlpha = alpha;
-  },
-  leave(s, { lines, i, t }, gone) { if (gone < 0.35) this.shine(s, lines[i], t, gone / 0.35); },
-  draw(s, { lines, i, t, first }) {
-    const { c, box, pal } = s, since = t - cut(lines[i]), { stars } = this.chart(s, lines[i]), alpha = c.globalAlpha;
-    const dust = s.keep('sky dust', () => { const random = dice(11); return Array.from({ length: 5 }, () => Array.from({ length: ceil(s.w * s.h / 26000) }, () => [random() * s.w, random() * s.h, 0.6 + 1.3 * random() ** 2])); });
-    // The sky turns a little toward the word being sung.
-    const pan = axis => follow(this.pan, [[-1e9, 0], ...stars.map(star => [star.word.start - this.lead, (axis === 'x' ? box.x + box.w / 2 - star.x : box.y + box.h / 2 - star.y) * 0.1])], t), px = pan('x'), py = pan('y');
-    dust.forEach((layer, k) => {
-      c.fillStyle = css(pal.text, 0.13 * (k + 1) * (0.7 + 0.3 * sin(t * (0.6 + 0.3 * k) + k)));
+    const { c, box, pal } = s, u = min(box.w, box.h) / 340, strip = this.strip(s, lines, i), on = (pull, value) => follow(pull, strip.map(frame => [frame.start, value(frame)]), t), pose = n => on(this.swing, frame => frame.pose[n]);
+    const gate = on(this.roll, frame => frame.at), size = 1.14 * u * on(this.zoom, frame => frame.size), [yaw, pitch, lean] = [pose(0) + 2 * sin(s.clock * 0.9), pose(1) + 2 * sin(s.clock * 0.7 + 1), pose(2) - 5].map(a => a * Math.PI / 180), [cy, sy, cp, sp, cl, sl] = [cos(yaw), sin(yaw), cos(pitch), sin(pitch), cos(lean), sin(lean)];
+    /** Where a point of the strip shows: so far along it, and so far below its middle. */
+    const see = (along, down) => {
+      along -= gate;
+      const far = min(abs(along) / 10, 398.9), n = floor(far), on = k => CURVE[n][k] + (CURVE[n + 1][k] - CURVE[n][k]) * (far - n), side = along < 0 ? -1 : 1, turn = side * on(3), twist = 0.32 * Math.tanh(along / 420) ** 3, away = down * sin(twist);   // it twists a little too
+      const x = side * on(0) - away * sin(turn), y = down * cos(twist) - side * on(1), z = on(2) + away * cos(turn);
+      const x1 = x * cl - y * sl, y1 = x * sl + y * cl, z1 = z * cy - x1 * sy, k = size / (1 + (y1 * sp + z1 * cp) / 950);
+      return [box.x + box.w / 2 + (x1 * cy + z * sy) * k, box.y + box.h / 2 + (y1 * cp - z1 * sp) * k];
+    };
+    const fill = (rings, colour, at = 0, turn = (x, y) => [x, y]) => {
       c.beginPath();
-      for (const [x, y, r] of layer) { const dx = x + px * 0.14 * (k + 1), dy = y + py * 0.14 * (k + 1); c.moveTo(dx + r, dy); c.arc(dx, dy, r, 0, TAU); }
-      c.fill();
-    });
-    if (!first && since < 0.35) this.shine(s, lines[i - 1], t, since / 0.35);
-    c.save(); c.translate(px, py); this.shine(s, lines[i], t, 0); c.restore();
-    c.globalAlpha = alpha;
+      for (const ring of rings) { for (let i = 0; i < ring.length; i += 2) { const [x, y] = turn(ring[i], ring[i + 1]); c[i ? 'lineTo' : 'moveTo'](...see(at + x, y)); } c.closePath(); }
+      c.fillStyle = colour; c.fill();
+    };
+    /** Draws something small at a place on the strip. It lies flat there, as nobody can see it bend. */
+    const stamp = (path, along, down, k = 1) => {
+      const [x, y] = see(along, down), [ax, ay] = see(along + 1, down), [bx, by] = see(along, down + 1);
+      c.save(); c.transform((ax - x) * k, (ay - y) * k, (bx - x) * k, (by - y) * k, x, y); c.fill(path); c.restore();
+    };
+    const film = mix(pal.ink, BLACK, 0.35), warm = mix(pal.text, WHITE, 0.4), tints = [[pal.accent, pal.text], [pal.text, pal.second], [pal.second, pal.text], [pal.text, pal.accent]], lit = at => exp(-(((at - gate) / (0.75 * PITCH)) ** 2));   // how far a place is in the light
+
+    // The strip, as far as it can be seen, and the holes along both edges.
+    const marks = [gate];
+    while (marks[0] > gate - 3500 && see(marks[0], 0)[0] > -90) marks.unshift(marks[0] - APART);
+    while (marks.at(-1) < gate + 3500 && see(marks.at(-1), 0)[0] < s.w + 90) marks.push(marks.at(-1) + APART);
+    const from = marks[0], to = marks.at(-1);
+    const edges = [-EDGE, EDGE].map(down => marks.map(at => see(at, down))), trace = points => points.forEach(([x, y]) => c.lineTo(x, y));
+    c.fillStyle = css(film); c.beginPath(); trace(edges[0]); trace(edges[1].toReversed()); c.fill();
+    for (let at = (floor(from / APART) + 0.5) * APART; at < to; at += APART) { c.fillStyle = css(mix(film, warm, 0.16 + 0.8 * lit(at))); stamp(HOLE, at, -95); stamp(HOLE, at, 95); }
+
+    // Light spills round the frame in the lamp.
+    const now = strip.findLast(frame => frame.start <= t) ?? strip[0];
+    shine(c, ...see(now.at, 0), WIDE * 1.15 * size, now.start <= t ? tints[now.n % 4][0] : pal.text, 1.6 * lit(now.at), HIGH * 1.2 * size);
+
+    for (const { at, n, start, rest, lean, words, print, picture } of strip) {
+      if (at < from - PITCH || at > to + PITCH) continue;
+      const since = t - start, burnt = smooth(since / 0.07), light = lit(at), [tint, drawn] = tints[n % 4], flash = since > 0 ? exp(-since / 0.09) * min(1, rest / 0.6) : 0;   // softer in fast lines, which would flicker
+      const ground = mix(mix(film, tint, 0.13), mix(mix(film, tint, 0.56 + 0.44 * light), WHITE, 0.65 * flash), burnt), middle = see(at, 0), glow = c.createRadialGradient(...middle, 0, ...middle, WIDE * 0.75 * size);
+      glow.addColorStop(0, css(mix(ground, WHITE, 0.2 * light * burnt))); glow.addColorStop(1, css(mix(ground, BLACK, 0.2 * light * burnt)));
+      c.save();
+      fill([PLATE], glow, at);
+      if (picture && since > 0) {
+        const grown = 1.35 - 0.35 * this.settle(since), tilt = lean + 0.05 * sin(s.clock * 1.7 + lean * 40), dx = grown * cos(tilt), dy = grown * sin(tilt);
+        c.clip();
+        fill(picture, css(mix(ground, drawn, (0.3 + 0.3 * light) * burnt)), at, (x, y) => [x * dx - y * dy, x * dy + y * dx]);
+      }
+      c.restore();
+      c.fillStyle = css(mix(film, pal.second, 0.3 + 0.5 * light));
+      for (const [text, x, y] of print) stamp(set('poster', text).path, at + x, y, 0.007);
+      for (const { word, rings } of words) {
+        const sung = t - word.start + this.lead, pop = sung > 0 ? 1.1 - 0.1 * this.settle(sung) : 1, waiting = mix(mix(ground, tint, 0.5), mix(ground, film, 0.45), burnt);   // a pale word on the negative, a faint one on the print
+        fill(rings, css(mix(waiting, mix(film, ground, 0.04), smooth(sung / 0.07))), at, (x, y) => [x * pop, y * pop]);
+      }
+    }
+
+    // Light catches the film's edges.
+    c.lineWidth = 1.2 * u; c.lineJoin = 'round';
+    edges.forEach((edge, k) => { c.strokeStyle = css(warm, k ? 0.2 : 0.42); c.beginPath(); trace(edge); c.stroke(); });
   },
 };
 
-export const STYLES = { flow, elastic, ransom, neon, led, editorial, vinyl, reel, sky };
+export const STYLES = { flow, elastic, ransom, neon, led, editorial, vinyl, reel };
 Object.assign(PICTURES, FACES.emoji?.words);
 
 // ---------------------------------------------------------------- the lights round it
