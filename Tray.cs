@@ -48,8 +48,8 @@ sealed class Tray : IDisposable
         (open.Font, open.Image) = (_bold, _picture);   // the picture also makes room for the ticks below it
         var status = Item(_app.StatusLine().Replace("&", "&&"), null);   // a lone & would underline the next letter
         status.Enabled = false;
-        var show = Item("Show on desktop", () => _app.SetEnabled(!_app.Enabled));
-        show.Checked = _app.Enabled;
+        var show = Item("Lyrics on desktop", () => _app.ShowLyrics(!_app.Settings.Lyrics));
+        show.Checked = _app.Settings.Lyrics;
         menu.Items.Clear();
         menu.Items.AddRange(new ToolStripItem[]
         {

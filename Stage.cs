@@ -49,63 +49,70 @@ sealed class Stage : Grid
     }
 }
 
-/// <summary>The main screen in small, wallpaper and all, with the lyrics playing on it where they will be and as big.</summary>
+/// <summary>A screen in small, wallpaper and all. The lyrics play on the one they are for, where they will be and as big.</summary>
 sealed class Miniature : Border
 {
-    static readonly Size Screen = new(SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
-    readonly Canvas _screen = new() { Width = Screen.Width, Height = Screen.Height };
+    readonly Canvas _screen;
+    readonly Rect _work;   // what the taskbar leaves of the screen
     readonly double _scale, _pixelsPerDip;
     LyricStyle? _look;
+    Palette _colours = Palette.Neutral;
     Pane? _pane;
     RimView? _rim;
     Func<double, double>? _beat;
     double _alpha, _age;
 
-    public Miniature(double width, double pixelsPerDip)
+    public Miniature(Display display, Size size, double pixelsPerDip, Brush wallpaper)
     {
-        _scale = width / Screen.Width;
+        double units = 1 / display.Scale;   // everything on it is laid out in WPF's units, as on the screen itself
+        _work = new Rect((display.Work.X - display.Bounds.X) * units, (display.Work.Y - display.Bounds.Y) * units, display.Work.Width * units, display.Work.Height * units);
+        _screen = new Canvas { Width = display.Bounds.Width * units, Height = display.Bounds.Height * units };
+        _scale = size.Width / _screen.Width;
         _pixelsPerDip = pixelsPerDip;
-        Width = width;
-        Height = Screen.Height * _scale;
-        Background = Wallpaper();
-        Clip = new RectangleGeometry(new Rect(0, 0, Width, Height), 10, 10);
-        _screen.LayoutTransform = new ScaleTransform(_scale, _scale);
+        (Width, Height) = (size.Width, size.Height);
+        Background = wallpaper;
+        Clip = new RectangleGeometry(new Rect(0, 0, Width, Height), 9, 9);
+        _screen.LayoutTransform = new ScaleTransform(_scale, Height / _screen.Height);
         Child = _screen;
     }
 
-    /// <summary>Puts a style on, over the song's cover if there is one for the wallpaper, and with light round the edges if there is a beat for it.</summary>
-    public void Play(LyricStyle look, double scale, BitmapSource? glazed, Func<double, double>? beat)
+    /// <summary>
+    /// Dresses the screen up: with the song's cover if there is one for the wallpaper, light in a style's colours round the edges if
+    /// there is a beat for it, and the style itself if the lyrics are for this screen.
+    /// </summary>
+    public void Play(LyricStyle look, double scale, bool here, BitmapSource? glazed, Func<double, double>? beat)
     {
-        var spot = Overlay.Spot(look, scale, SystemParameters.WorkArea);
+        _screen.Children.Clear();
+        _pane = glazed is null ? null : new Pane(glazed, _screen.Width, _screen.Height, _scale);
+        if (_pane is not null) _screen.Children.Add(_pane);
+        if (_work.Bottom < _screen.Height)
+        {
+            var taskbar = new System.Windows.Shapes.Rectangle { Width = _screen.Width, Height = _screen.Height - _work.Bottom, Fill = new SolidColorBrush(Color.FromArgb(0xC8, 0x14, 0x14, 0x18)) };
+            Canvas.SetTop(taskbar, _work.Bottom);
+            _screen.Children.Add(taskbar);
+        }
+        _rim = (_beat = beat) is null ? null : new RimView { Width = _screen.Width, Height = _screen.Height };
+        if (_rim is not null) _screen.Children.Add(_rim);
+        _colours = look.Colours;
+        _look = here ? look : null;
+        if (!here) return;
+        var spot = Overlay.Spot(look, scale, _work);
         look.RenderScale = _pixelsPerDip * _scale;
         look.Fit(spot.Size);
         Canvas.SetLeft(look.Root, spot.Left);
         Canvas.SetTop(look.Root, spot.Top);
-        var bar = SystemParameters.WorkArea;
-        _screen.Children.Clear();
-        _pane = glazed is null ? null : new Pane(glazed, Screen.Width, Screen.Height, _scale);
-        if (_pane is not null) _screen.Children.Add(_pane);
-        if (bar.Bottom < Screen.Height)
-        {
-            var taskbar = new System.Windows.Shapes.Rectangle { Width = Screen.Width, Height = Screen.Height - bar.Bottom, Fill = new SolidColorBrush(Color.FromArgb(0xC8, 0x14, 0x14, 0x18)) };
-            Canvas.SetTop(taskbar, bar.Bottom);
-            _screen.Children.Add(taskbar);
-        }
-        _rim = (_beat = beat) is null ? null : new RimView { Width = Screen.Width, Height = Screen.Height };
-        if (_rim is not null) _screen.Children.Add(_rim);
         _screen.Children.Add(look.Root);
-        _look = look;
     }
 
     public void Step(IReadOnlyList<Line> lines, double t, double dt)
     {
         if (_look is not null) _alpha = Overlay.Step(_look, lines, t, dt, _alpha);
         _pane?.Sway(_age += dt);
-        _rim?.Paint(_look!.Colours, dt, _beat!);
+        _rim?.Paint(_colours, dt, _beat!);
     }
 
     /// <summary>The desktop picture, or a plain dark one when there is none or it can't be read.</summary>
-    static Brush Wallpaper()
+    internal static Brush Wallpaper()
     {
         try
         {

@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace WordGlow;
 
@@ -18,9 +19,11 @@ public sealed class Overlay : Window
     public Func<double> Clock { get; set; } = () => double.NaN;
     public LyricStyle Look { get; private set; }
     /// <summary>Text size: 1 is normal.</summary>
-    public double Scale { get; set; } = 1;
+    public double Scale { get; set; }
+    /// <summary>The screen to show on.</summary>
+    internal Display On { get; set; }
 
-    public Overlay(LyricStyle look, double scale)
+    internal Overlay(LyricStyle look, double scale, Display on)
     {
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -30,7 +33,7 @@ public sealed class Overlay : Window
         ShowActivated = false;
         ResizeMode = ResizeMode.NoResize;
         Title = "WordGlow lyrics";
-        Scale = scale;
+        (Scale, On) = (scale, on);
         Look = look;
         Use(look);
         SourceInitialized += (_, _) =>
@@ -38,15 +41,13 @@ public sealed class Overlay : Window
             ClickThrough(new WindowInteropHelper(this).Handle);
             Fit();
         };
-        // The taskbar moved or the screen changed.
-        SystemParameters.StaticPropertyChanged += (_, e) => { if (e.PropertyName == nameof(SystemParameters.WorkArea)) Fit(); };
     }
 
     // Not the DpiChanged event: every new Image in a style raises that too, on its way through layout, and a refit there would crash.
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
         base.OnDpiChanged(oldDpi, newDpi);
-        Fit();
+        Dispatcher.InvokeAsync(Fit, DispatcherPriority.Send);   // not yet: once this returns, WPF resizes the window by its own reckoning
     }
 
     /// <summary>Switches style. The caller copies colours and settings onto it first.</summary>
@@ -61,16 +62,17 @@ public sealed class Overlay : Window
     /// <summary>Sizes and places the window for the style and its settings, and redraws from scratch.</summary>
     public void Fit()
     {
-        var spot = Spot(Look, Scale, SystemParameters.WorkArea);   // primary screen, minus the taskbar
-        spot.X += Program.Aside;
-        double pixels = Look.RenderScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        Look.Fit(spot.Size);   // before the window: resizing that draws a frame at once
+        var spot = Spot(Look, Scale * On.Scale, On.Work);   // in pixels
+        spot.X += Program.Aside * On.Scale;
+        double pixels = Look.RenderScale = VisualTreeHelper.GetDpi(this).DpiScaleX;   // the window's own. On its way to a screen with another, that changes once it is there, and this runs again
+        Look.Fit(new Size(spot.Width / pixels, spot.Height / pixels));   // before the window: resizing that draws a frame at once
         nint window = new WindowInteropHelper(this).Handle;
-        if (window == 0) (Left, Top, Width, Height) = (spot.Left, spot.Top, spot.Width, spot.Height);
-        else SetWindowPos(window, 0, (int)Math.Round(spot.Left * pixels), (int)Math.Round(spot.Top * pixels), (int)Math.Round(spot.Width * pixels), (int)Math.Round(spot.Height * pixels), 0x14);   // in one go, for one redraw; SWP_NOZORDER | SWP_NOACTIVATE
+        if (window == 0) (Left, Top, Width, Height) = (spot.Left / pixels, spot.Top / pixels, spot.Width / pixels, spot.Height / pixels);
+        else SetWindowPos(window, 0, (int)Math.Round(spot.Left), (int)Math.Round(spot.Top), (int)Math.Round(spot.Width), (int)Math.Round(spot.Height), 0x14);   // in one go, for one redraw; SWP_NOZORDER | SWP_NOACTIVATE
         Wake();
     }
 
+    /// <summary>Where a style goes in the part of a screen that is free for it. The scale is that of the text, and of the area's units.</summary>
     internal static Rect Spot(LyricStyle look, double scale, Rect area)
     {
         scale = Math.Min(scale, Math.Min(area.Width / look.Design.Width, area.Height * 0.6 / look.Design.Height));   // big text on a small screen still fits

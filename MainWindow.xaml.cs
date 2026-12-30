@@ -30,12 +30,12 @@ public partial class MainWindow : Window
     readonly DispatcherTimer _resized = new() { Interval = TimeSpan.FromMilliseconds(120) };
     readonly Dictionary<string, Tile> _tiles = [];
     Stage _stage = null!;
-    Miniature _miniature = null!;
+    Display[] _mapped = [];   // the screens the map shows
     IReadOnlyList<Line>? _lines, _title;
     string _titled = "";
     double _titledAt, _sinceMoved, _shown = 1;
     (string, string, string, Palette?)? _staged;   // the look on stage: style, font, colours, cover
-    (string, string, string, Palette?, double, Place, bool, bool)? _miniatured;
+    (string, string, string, Palette?, double, Place, bool, bool, bool, Display)? _miniatured;
     Point _mouse;
     TimeSpan _lastFrame;
 
@@ -54,8 +54,8 @@ public partial class MainWindow : Window
         Shut.Click += (_, _) => Close();
         // Checked and Unchecked rather than Click, because screen readers toggle without clicking.
         // Refresh sets the values already chosen, and the controller ignores those.
-        ShowLyrics.Checked += (_, _) => _app.SetEnabled(true);
-        ShowLyrics.Unchecked += (_, _) => _app.SetEnabled(false);
+        ShowLyrics.Checked += (_, _) => _app.ShowLyrics(true);
+        ShowLyrics.Unchecked += (_, _) => _app.ShowLyrics(false);
         AtTop.Checked += (_, _) => _app.Change(_app.Settings with { Place = Place.Top });
         AtMiddle.Checked += (_, _) => _app.Change(_app.Settings with { Place = Place.Middle });
         AtBottom.Checked += (_, _) => _app.Change(_app.Settings with { Place = Place.Bottom });
@@ -68,6 +68,10 @@ public partial class MainWindow : Window
         Sooner.Click += (_, _) => _app.Nudge(0.25);
         Later.Click += (_, _) => _app.Nudge(-0.25);
         OnTime.Click += (_, _) => _app.Nudge(-_app.Offset);
+        Seek.Sought += _app.Seek;
+        Back.Click += (_, _) => _app.Skip(forward: false);
+        Play.Click += (_, _) => _app.Toggle();
+        Next.Click += (_, _) => _app.Skip(forward: true);
         Tune.Checked += (_, _) => Slide(open: true);
         Tune.Unchecked += (_, _) => Slide(open: false);
         foreach (string face in Looks.Faces.Prepend("")) Faces.Children.Add(Face(face));
@@ -97,6 +101,7 @@ public partial class MainWindow : Window
             nint window = new WindowInteropHelper(this).Handle;
             DwmSetWindowAttribute(window, 20, ref on, sizeof(int));   // DWMWA_USE_IMMERSIVE_DARK_MODE
             DwmSetWindowAttribute(window, 33, ref round, sizeof(int));   // DWMWA_WINDOW_CORNER_PREFERENCE; Windows 10 ignores it
+            Glow.SetProp(window, "NonRudeHWND", 1);   // with a taskbar that hides itself, Windows takes it for a full-screen app when it is maximised: the glow would go out, and the taskbar wouldn't come up
         };
         PreviewMouseMove += (_, e) =>
         {
@@ -110,15 +115,17 @@ public partial class MainWindow : Window
         double pixels = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         Whole.Children.Remove(_stage);
         Whole.Children.Insert(0, _stage = new Stage(pixels));
-        Controls.CacheMode = new BitmapCache(pixels);   // or every button is drawn again whenever the colours behind it move
+        // Each part of the controls keeps a picture of itself, or every button would be drawn again whenever the colours behind it move. One picture of them all
+        // would be drawn again whenever the play bar or a little screen moves, so these are on their own.
+        UIElementCollection[] groups = [Controls.Children, Dock.Children, Bar.Children, Choices.Children];
+        foreach (var part in groups.SelectMany(group => group.Cast<UIElement>()).Except([Dock, Bar, Panel, Desk])) part.CacheMode = new BitmapCache(pixels);
         _stage.MouseLeftButtonDown += (_, e) =>
         {
             if (Tune.IsChecked == true) Tune.IsChecked = false;
             else if (e.ClickCount == 2) Grow();
             else DragMove();
         };
-        Monitor.Child = _miniature = new Miniature(256, pixels);
-        _miniatured = null;
+        (_mapped, _miniatured) = ([], null);
         _tiles.Clear();
         Tiles.Children.Clear();
         foreach (string name in Looks.Names)
@@ -130,19 +137,21 @@ public partial class MainWindow : Window
         base.OnDpiChanged(oldDpi, newDpi);
         Build();
         Restage();
-        Mirror();
+        Refresh();
     }
 
     /// <summary>Shows the current settings, song and status, and changes what is on stage when the look changed.</summary>
     void Refresh()
     {
         var settings = _app.Settings;
-        ShowLyrics.IsChecked = _app.Enabled;
+        ShowLyrics.IsChecked = settings.Lyrics;
         TextSize.Value = settings.Size;
         (settings.Place switch { Place.Top => AtTop, Place.Middle => AtMiddle, _ => AtBottom }).IsChecked = true;
         CoverPaper.IsChecked = settings.Wallpaper;
         EdgeGlow.IsChecked = settings.Glow;
         foreach (var (name, tile) in _tiles) tile.Button.IsChecked = name == settings.Style;
+        if (_mapped != _app.Displays) Map();
+        foreach (RadioButton screen in Desk.Children) screen.IsChecked = _app.On.Equals(screen.DataContext);
         foreach (RadioButton face in Faces.Children) face.IsChecked = (string)face.DataContext == settings.Font;
         foreach (RadioButton swatch in Swatches.Children) swatch.IsChecked = (string)swatch.DataContext == settings.Colours;
 
@@ -158,13 +167,32 @@ public partial class MainWindow : Window
 
         var song = _app.Playing;
         SongTitle.Text = song?.Title ?? "Nothing playing";
-        SongDetail.Text = song is null ? "Play a song in Spotify, Apple Music or a browser. These lyrics are a sample."
-            : string.Join("  ·  ", new[] { song.Artist, _app.Status == Controller.Found.Synced ? "" : _app.State }.Where(part => part.Length > 0));
+        SongArtist.Text = song is null ? "Play a song in Spotify, Apple Music or a browser. These lyrics are a sample." : song.Artist;
+        SongState.Text = song is null || _app.Status == Controller.Found.Synced ? "" : song.Artist.Length > 0 ? $"  ·  {_app.State}" : _app.State;   // the one that is cut when both don't fit is the artist
         Art.Background = _app.CoverPicture is { } picture ? new ImageBrush(picture) { Stretch = Stretch.UniformToFill } : Blend(look.Colours);
         Note.Visibility = _app.CoverPicture is null ? Visibility.Visible : Visibility.Collapsed;
 
+        var can = song?.Can ?? Can.Nothing;
+        Transport.Visibility = song is null ? Visibility.Collapsed : Visibility.Visible;
+        Side.Width = song is null ? GridLength.Auto : new GridLength(1, GridUnitType.Star);   // as wide as the title's, so that the buttons sit in the middle
+        (Back.IsEnabled, Play.IsEnabled, Next.IsEnabled) = (can.HasFlag(Can.Back), can.HasFlag(Can.Toggle), can.HasFlag(Can.Next));
+        (PlayMark.Visibility, PauseMark.Visibility) = song?.Playing == true ? (Visibility.Hidden, Visibility.Visible) : (Visibility.Visible, Visibility.Hidden);
+        AutomationProperties.SetName(Play, song?.Playing == true ? "Pause" : "Play");
+        Follow();
+
         if (_staged is not null && _staged != Looking()) Restage();
         Mirror();
+    }
+
+    /// <summary>Moves the play bar along with the song. Some players don't say how long it is, and then the bar has nothing to show.</summary>
+    void Follow()
+    {
+        var song = _app.Playing is { Duration: > 0 } timed ? timed : null;
+        double at = song?.PositionAt(DateTimeOffset.Now) ?? 0;
+        Seek.IsEnabled = song?.Can.HasFlag(Can.Seek) == true;
+        Seek.Follow(at, song?.Duration ?? 0, _app.Lines, _app.Offset);
+        Elapsed.Visibility = Length.Visibility = song is null ? Visibility.Collapsed : Visibility.Visible;
+        (Elapsed.Text, Length.Text) = (SeekBar.Clock(Seek.Dragged ?? at), SeekBar.Clock(song?.Duration ?? 0));
     }
 
     (string, string, string, Palette?) Looking() => (_app.Settings.Style, _app.Settings.Font, _app.Settings.Colours, _app.Cover);
@@ -187,10 +215,37 @@ public partial class MainWindow : Window
     void Mirror()
     {
         var settings = _app.Settings;
-        var now = (settings.Style, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Place, settings.Wallpaper, settings.Glow);
+        var now = (settings.Style, settings.Font, settings.Colours, _app.Cover, settings.Size, settings.Place, settings.Wallpaper, settings.Glow, settings.Lyrics, _app.On);
         if (Tune.IsChecked != true || _miniatured == now) return;
         _miniatured = now;
-        _miniature.Play(_app.Configure(Looks.Make(settings.Style)), settings.Size, settings.Wallpaper ? _app.Glazed : null, settings.Glow ? _app.Beat : null);
+        foreach (RadioButton screen in Desk.Children)
+            ((Miniature)screen.Content).Play(_app.Configure(Looks.Make(settings.Style)), settings.Size, settings.Lyrics && _app.On.Equals(screen.DataContext), settings.Wallpaper ? _app.Glazed : null, settings.Glow ? _app.Beat : null);
+    }
+
+    /// <summary>Lays the PC's screens out in small, as Windows' display settings do.</summary>
+    void Map()
+    {
+        (_mapped, _miniatured) = (_app.Displays, null);
+        bool several = _mapped.Length > 1;
+        var all = _mapped.Select(display => display.Bounds).Aggregate(Rect.Union);
+        double scale = Math.Min((several ? 288 : 260) / all.Width, 164 / all.Height), gap = several ? 2 : 0;
+        (Desk.Width, Desk.Height) = (all.Width * scale, all.Height * scale);
+        Desk.Children.Clear();
+        var wallpaper = Miniature.Wallpaper();
+        foreach (var display in _mapped)
+        {
+            double width = Math.Max(10, display.Bounds.Width * scale - 2 * gap), height = Math.Max(10, display.Bounds.Height * scale - 2 * gap);   // a tiny one beside big ones is still there to click
+            var small = new Miniature(display, new Size(width - 4, height - 4), VisualTreeHelper.GetDpi(this).PixelsPerDip, wallpaper);
+            var screen = new RadioButton { GroupName = "screen", DataContext = display, Style = (Style)FindResource("Screen"), IsEnabled = several, Width = width, Height = height, Content = small, ToolTip = "Show the lyrics here" };
+            AutomationProperties.SetName(screen, display.Main ? "Lyrics on the main screen" : $"Lyrics on screen {Array.IndexOf(_mapped, display) + 1}");
+            screen.Checked += (_, _) =>
+            {
+                if (display != _app.On) _app.Change(_app.Settings with { Screen = display.Main ? "" : display.Id });   // or a choice would be lost while its screen is unplugged and the main one stands in
+            };
+            Canvas.SetLeft(screen, (display.Bounds.X - all.X) * scale + gap);
+            Canvas.SetTop(screen, (display.Bounds.Y - all.Y) * scale + gap);
+            Desk.Children.Add(screen);
+        }
     }
 
     void Slide(bool open)
@@ -231,8 +286,10 @@ public partial class MainWindow : Window
             _lines = lines;
         }
         _stage.Step(_app.Above ? null : lines, t, dt);
-        if (Panel.Visibility == Visibility.Visible) _miniature.Step(lines, t, dt);
+        if (Panel.Visibility == Visibility.Visible) foreach (RadioButton screen in Desk.Children) ((Miniature)screen.Content).Step(lines, t, dt);
         foreach (var tile in _tiles.Values) Preview(tile, dt);
+
+        if (_shown > 0) Follow();
 
         // While a song plays and the mouse rests, only the lyrics stay.
         _sinceMoved += dt;
@@ -257,12 +314,12 @@ public partial class MainWindow : Window
         return Enumerable.Range(0, Across * Down).Count(i => seen(new Point(area.Width * (i % Across + 0.5) / Across, area.Height * (i / Across + 0.5) / Down))) >= Across * Down * 3 / 4;
     }
 
-    /// <summary>What the stage plays: the song's lyrics; its title until they start, or when it has none; made-up lines when nothing is playing.</summary>
+    /// <summary>What the stage plays: the song's lyrics, or those at the point the user is dragging to; its title until they start, or when it has none; made-up lines when nothing is playing.</summary>
     (IReadOnlyList<Line> Lines, double Time) Score()
     {
         double now = _clock.Elapsed.TotalSeconds;
         if (_app.Playing is not { } song) return (_sample, now % Demo.Length);
-        double t = _app.Position;
+        double t = Seek.Dragged is double to ? to + _app.Offset : _app.Position;
         if (_app.Lines is { } lines && Lrc.NextSungIndex(lines, 0) is int first and >= 0 && t > lines[first].Start - 2.5) return (lines, t);
         if (_title is null || song.Key != _titled)
         {
@@ -330,7 +387,7 @@ public partial class MainWindow : Window
 
     void Grow() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
-    /// <summary>Left and right change the style; Escape puts the settings away.</summary>
+    /// <summary>Left and right change the style, or move through the song when its line has the focus; Escape puts the settings away.</summary>
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         _sinceMoved = 0;
@@ -339,7 +396,7 @@ public partial class MainWindow : Window
             Tune.IsChecked = false;
             e.Handled = true;
         }
-        else if (e.Key is Key.Left or Key.Right && !Panel.IsKeyboardFocusWithin)
+        else if (e.Key is Key.Left or Key.Right && !Panel.IsKeyboardFocusWithin && !Seek.IsKeyboardFocused)
         {
             int next = (Array.IndexOf(Looks.Names, _app.Settings.Style) + (e.Key == Key.Right ? 1 : Looks.Names.Length - 1)) % Looks.Names.Length;
             if (_tiles.TryGetValue(Looks.Names[next], out var tile))

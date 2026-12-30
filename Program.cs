@@ -87,6 +87,7 @@ sealed class Controller
 
     readonly Overlay _overlay;
     readonly MediaWatcher _media = new();
+    readonly LyricLookup _lookup = new();
     readonly Wallpaper _wallpaper = new();
     readonly Glow _glow;
     Tray? _tray;
@@ -103,6 +104,7 @@ sealed class Controller
     DateTime _heard;   // when a song was last playing
     string _artKey = "";   // the song whose cover is here, or is known to be missing
     (object For, BitmapSource Picture)? _glazed;
+    NowPlaying? _asked;   // what the player was last told to do, until it has
 
     /// <summary>Raised when anything the window shows changes: settings, colours, status or timing.</summary>
     internal event Action? Changed;
@@ -119,18 +121,20 @@ sealed class Controller
     internal Palette? Cover { get; private set; }
     /// <summary>Seconds; positive shows lyrics sooner.</summary>
     internal double Offset { get; private set; }
-    internal bool Enabled { get; private set; } = true;
+    /// <summary>The PC's screens, and the one the desktop lyrics show on.</summary>
+    internal Display[] Displays { get; private set; } = Display.All();
+    internal Display On => Display.Pick(Displays, _settings.Screen);
 
     public Controller(bool demo, string? style, bool openWindow)
     {
         _demo = demo;
         _glow = new Glow(demo);
         if (style is not null) _settings = _settings with { Style = style };
-        _overlay = new Overlay(Configure(Looks.Make(_settings.Style)), _settings.Size) { Clock = SongTime };
+        _overlay = new Overlay(Configure(Looks.Make(_settings.Style)), _settings.Size, On) { Clock = SongTime };
         _restyle.Tick += (_, _) =>
         {
             _restyle.Stop();
-            _overlay.Scale = _settings.Size;
+            (_overlay.Scale, _overlay.On) = (_settings.Size, On);
             _overlay.Use(Configure(Looks.Make(_settings.Style)));
         };
         if (demo) _lines = Lrc.Parse(Demo.Text, Demo.Length);
@@ -149,8 +153,17 @@ sealed class Controller
         _overlay.SetLines(_lines);
         // The overlay stops drawing once its words fade out; this wakes it for the next line or song.
         var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(400) };   // any lower, and it waits while the window makes its tiles
-        timer.Tick += (_, _) => { _inSight = _window?.InSight() == true; if (_demo) _overlay.Wake(); else _ = Poll(); Decorate(); };
+        timer.Tick += (_, _) => { _inSight = _window?.InSight() == true; if (_demo) _overlay.Wake(); else _ = Poll(); Survey(); Decorate(); };
         timer.Start();
+    }
+
+    /// <summary>Notices when a screen comes, goes or changes, or its taskbar does, and puts the lyrics in their place again.</summary>
+    void Survey()
+    {
+        var now = Display.All();
+        if (now.SequenceEqual(Displays)) return;
+        Displays = now;
+        Restyle();
     }
 
     /// <summary>Shows the window, or brings it to the front.</summary>
@@ -170,7 +183,7 @@ sealed class Controller
 
     double SongTime()
     {
-        if (!Enabled || _lines is null || Covered()) return double.NaN;
+        if (!_settings.Lyrics || _lines is null || Covered()) return double.NaN;
         if (_demo) return _demoClock.Elapsed.TotalSeconds % Demo.Length;
         if (_playing is { Playing: false } && DateTime.Now - _pausedSince > TimeSpan.FromSeconds(2)) return double.NaN;   // hide while paused
         return Position;
@@ -202,7 +215,7 @@ sealed class Controller
     void Decorate()
     {
         if (_demo || _playing is { Playing: true }) _heard = DateTime.Now;
-        bool on = Enabled && DateTime.Now - _heard < TimeSpan.FromSeconds(10);
+        bool on = DateTime.Now - _heard < TimeSpan.FromSeconds(10);
         bool ready = _demo || (_key.Length > 0 && _artKey == _key && !_restyle.IsEnabled);   // the last song's stay until the new cover is here and the lyrics wear its colours
         _wallpaper.Show(ready && _settings.Wallpaper ? Glazed : null, on && _settings.Wallpaper);
         _glow.Show(ready ? _overlay.Look.Colours : null, on && _settings.Glow, new WindowInteropHelper(_overlay).Handle);
@@ -229,21 +242,32 @@ sealed class Controller
         try
         {
             var np = await _media.PollAsync();
+            if (np is not null && _asked is { } wish)
+            {
+                if (wish.SettledBy(np, DateTimeOffset.Now)) _asked = null;
+                else np = np.From(wish.BasePos, wish.Playing, wish.BaseAt);
+            }
+            bool changed = np?.Playing != _playing?.Playing || np?.Can != _playing?.Can;
             _playing = np;
             if (np is null)
             {
-                if (_key.Length > 0) { _key = ""; _lines = null; _overlay.SetLines(null); Recolour(null, null); SetStatus(Found.Nothing, "Nothing playing"); }
+                if (_key.Length > 0) { _lookup.Reset(); _key = ""; _lines = null; _overlay.SetLines(null); Recolour(null, null); SetStatus(Found.Nothing, "Nothing playing"); }
                 return;
             }
             _pausedSince = np.Playing ? null : _pausedSince ?? DateTime.Now;
             if (np.Key != _key)
             {
                 _key = np.Key;
-                _lines = null;
-                _overlay.SetLines(null);
-                _ = Load(np);
+                _lookup.Reset();
                 _ = LoadArt(np);
             }
+            if (_lookup.Poll(np.Duration, Environment.TickCount64) is { } request)
+            {
+                _lines = null;
+                _overlay.SetLines(null);
+                _ = Load(np, request);
+            }
+            else if (changed) Changed?.Invoke();
             _overlay.Wake();
         }
         catch (Exception ex)
@@ -256,22 +280,48 @@ sealed class Controller
         }
     }
 
-    // shortcut: a failed lookup (offline) isn't retried until the song changes; add a timed retry if that bites.
-    async Task Load(NowPlaying np)
+    /// <summary>Plays the song, or pauses it.</summary>
+    internal void Toggle()
+    {
+        if (_playing is { } np) Ask(np.From(np.PositionAt(DateTimeOffset.Now), !np.Playing, DateTimeOffset.Now), _media.PlayAsync(!np.Playing));
+    }
+
+    /// <summary>Goes to a point of the song, in seconds.</summary>
+    internal void Seek(double to)
+    {
+        if (_playing is { } np) Ask(np.From(to, np.Playing, DateTimeOffset.Now), _media.SeekAsync(to));
+    }
+
+    internal void Skip(bool forward) => _ = _media.SkipAsync(forward);
+
+    /// <summary>Shows a change as made while the player is still making it, in the window and on the desktop.</summary>
+    async void Ask(NowPlaying wish, Task<bool> told)
+    {
+        _playing = _asked = wish;
+        _pausedSince = wish.Playing ? null : _pausedSince ?? DateTime.Now;
+        _overlay.Wake();
+        Changed?.Invoke();
+        if (!await told && ReferenceEquals(_asked, wish)) _asked = null;   // it won't
+    }
+
+    async Task Load(NowPlaying np, CancellationToken request)
     {
         SetStatus(Found.Looking, "Finding lyrics");
         try
         {
-            var lines = await Lyrics.FindAsync(np.Title, np.Artist, np.Album, np.Duration);
-            if (np.Key != _key) return;   // the song changed while we were looking
+            var lines = await Lyrics.FindAsync(np.Title, np.Artist, np.Album, np.Duration, request);
+            if (request.IsCancellationRequested) return;   // another song, or a corrected length for this one
             _lines = lines;
             _overlay.SetLines(lines);
             if (lines is null) SetStatus(Found.Missing, "No synced lyrics for this song");
             else SetStatus(Found.Synced, "Lyrics synced");
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or IOException)
         {
-            if (np.Key == _key) SetStatus(Found.Failed, "Lyrics lookup failed (offline?)");
+            if (request.IsCancellationRequested) return;
+            bool temporary = ex is not HttpRequestException { StatusCode: { } code } || (int)code is 408 or >= 500;
+            if (temporary && _lookup.Retry(Environment.TickCount64)) SetStatus(Found.Looking, "Lyrics lookup failed, retrying…");
+            else SetStatus(Found.Failed, "Lyrics lookup failed");
         }
     }
 
@@ -334,10 +384,12 @@ sealed class Controller
         Changed?.Invoke();
     }
 
-    internal void SetEnabled(bool on)
+    /// <summary>Shows or hides the lyrics on the desktop. The wallpaper and the glow have their own settings.</summary>
+    internal void ShowLyrics(bool on)
     {
-        if (on == Enabled) return;
-        Enabled = on;
+        if (on == _settings.Lyrics) return;
+        _settings = _settings with { Lyrics = on };
+        _settings.Save();
         _overlay.Wake();
         Changed?.Invoke();
     }
@@ -362,9 +414,9 @@ sealed class Controller
 /// <summary>
 /// The user's choices, kept between runs in %LOCALAPPDATA%\WordGlow\settings.json. An empty Font means the style's own;
 /// empty Colours mean the album cover's, and otherwise it is the style whose colours to use. Wallpaper: whether the cover goes behind the desktop icons.
-/// Glow: whether light runs round the screens.
+/// Glow: whether light runs round the screens. Screen: the id of the one for the lyrics; empty is the main one, whichever that is. Lyrics: whether they show there.
 /// </summary>
-sealed record Settings(string Style = "Flow", string Font = "", double Size = 1, [property: JsonConverter(typeof(JsonStringEnumConverter))] Place Place = Place.Bottom, string Colours = "", bool Wallpaper = false, bool Glow = false)
+sealed record Settings(string Style = "Flow", string Font = "", double Size = 1, [property: JsonConverter(typeof(JsonStringEnumConverter))] Place Place = Place.Bottom, string Colours = "", bool Wallpaper = false, bool Glow = false, string Screen = "", bool Lyrics = true)
 {
     /// <summary>How version 1.0.0 saved the position. Read, but no longer written.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Top { get; init; }
@@ -388,7 +440,7 @@ sealed record Settings(string Style = "Flow", string Font = "", double Size = 1,
         var saved = JsonSerializer.Deserialize<Settings>(json) ?? new();
         if (saved.Top is bool top) saved = saved with { Place = top ? Place.Top : Place.Bottom, Top = null };
         // An older version's styles and fonts may be gone.
-        return saved with { Style = Looks.Names.Contains(saved.Style) ? saved.Style : Looks.Names[0], Font = Looks.Faces.Contains(saved.Font) ? saved.Font : "", Size = Math.Clamp(saved.Size, 0.6, 1.6) };
+        return saved with { Style = Looks.Names.Contains(saved.Style) ? saved.Style : Looks.Names[0], Font = Looks.Faces.Contains(saved.Font) ? saved.Font : "", Colours = Looks.Names.Contains(saved.Colours) ? saved.Colours : "", Size = Math.Clamp(saved.Size, 0.6, 1.6) };
     }
 
     public void Save()

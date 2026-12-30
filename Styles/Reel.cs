@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -6,318 +7,340 @@ using System.Windows.Media.Media3D;
 namespace WordGlow;
 
 /// <summary>
-/// Type on a turning drum, large rows and small. Each word flips up as it is sung, on a block of colour, and words that name
-/// something bring a picture. Every new row rolls the ones before it back over the top.
+/// A strip of film pulled through a lamp, a word to a frame. The words to come wait beside it as a dark negative; each jumps
+/// into the light as it is sung and burns in bright, over a picture if it names something.
 /// </summary>
 public sealed class ReelStyle : LyricStyle
 {
-    const double Radius = 250;
-    const double Lead = 0.07, Long = 99;   // Lead: seconds a word starts to move before it is sung
+    const double Pitch = 256, Wide = 242, High = 162, Band = 32;   // as on 35 mm film: from frame to frame, the picture, and the edge with the holes
+    const double Edge = High / 2 + Band;
+    const int Holes = 8;   // to a frame
+    const double Lead = 0.07;   // seconds a frame starts to move before it is sung
 
-    sealed class Card
-    {
-        public required Word Word;
-        public required double Until;   // when its block goes
-        public required double Left, Right, Size, Foot;   // across from the row's middle; Foot is how far the block reaches below the baseline
-        public required List<(Point[][] Rings, double Middle, UIElement? Shade)> Letters;
-        public Point[][]? Picture;
-        public double PictureX, Lean;
-        public double Far => Picture is null ? Right : PictureX + Size * 0.35;
-        public UIElement? PictureShade;
-        public bool Seen;
-    }
-
-    sealed class Row
+    sealed class Frame
     {
         public required int Line;
-        public required double Top, Base, Bottom;   // places round the drum
-        public required List<Card> Cards;
-        public Spring Shift;   // keeps the words sung so far centred
+        public required double At;   // its middle, along the strip
+        public required Color Tint, Drawn;   // of the frame and of its picture
+        public required List<(Word Word, Point[][] Rings)> Words;   // round the frame's middle, as is the rest
+        public required Point[][] Print;   // the small print on the film's edges
+        public required double Rest;   // seconds until the next frame
+        public required double Size;   // how close the view comes to it
+        public Point[][]? Picture;
+        public double Lean;
     }
 
     readonly Easel _easel;
-    readonly Canvas _shades = new();
-    readonly List<Row> _rows = [];
-    Spring _roll, _middle, _yaw, _pitch, _lean;
+    readonly List<Frame> _frames = [];
+    readonly Dictionary<int, Point[][]> _digits = [];
+    Spring _roll, _yaw, _pitch, _lean, _size;
     (double Yaw, double Pitch, double Lean) _pose;
     Matrix3D _view;
-    double _t;
-    int _line = -1, _word = -1;
+    Frame? _now;
+    double _t, _leader;   // _leader: where the frame that counts down to the first word is, along the strip
+    int _line = -1, _made, _way = 1;   // _way: -1 when the film runs the other way, for right-to-left scripts
 
     public ReelStyle() => _easel = new Easel(Paint);
 
     public override string Name => "Reel";
-    public override Size Design => new(760, 320);
-    public override double Gloom => 0.72;
-    public override double Cameo => 1.7;
-    public override Palette Own { get; } = Palette.Of("#E0607F", "#FFB08A", "#FBE9EE", "#1B060C",
-        ("#A81E42", 0.02, 0.25), ("#1A0710", 0.45, 0.1), ("#5C1230", 0.95, 0.2), ("#12060A", 0.6, 0.6), ("#8E1A38", 0.05, 0.95), ("#3A0C1E", 0.95, 0.95));
+    public override Size Design => new(760, 340);
+    public override double Gloom => 0.3;
+    public override double Cameo => 1.5;
+    public override Palette Own { get; } = Palette.Of("#3FD8A4", "#FF8A5B", "#FFF3DA", "#0B1512",
+        ("#0C5546", 0.05, 0.1), ("#168A6B", 0.55, 0.0), ("#0A332E", 0.95, 0.35), ("#A8482A", 0.95, 0.98), ("#0D4238", 0.2, 0.9));
 
-    /// <summary>The size of the large type: a little smaller on the desktop, where the words lie over other things.</summary>
-    double Big => Place == Place.Stage ? 138 : 106;
-
-    /// <summary>Pale accents, such as yellow, carry dark type; the rest are deepened until white reads on them.</summary>
-    bool Pale => (0.3 * Colours.Accent.R * Colours.Accent.R + 0.59 * Colours.Accent.G * Colours.Accent.G + 0.11 * Colours.Accent.B * Colours.Accent.B) / 65025 > 0.48;
-    Color Block => Pale ? Colours.Accent : Palette.Mix(Colours.Accent, Colours.Ink, 0.2);
-    Color Hot => Pale ? Colours.Ink : Colors.White;
-    Color Sung => Palette.Mix(Colours.Accent, Colours.Text, 0.4);
+    Typeface Type => Pick("Bahnschrift, Segoe UI", FontWeights.Bold, stretch: FontStretches.Condensed);
 
     public override void Reset()
     {
         Page.Children.Clear();
-        _shades.Children.Clear();
-        _rows.Clear();
-        (_roll, _middle, _yaw, _pitch, _lean) = (default, default, default, default, default);
-        (_line, _word) = (-1, -1);
+        _frames.Clear();
+        _digits.Clear();
+        (_roll, _yaw, _pitch, _lean, _size) = (default, default, default, default, default);
+        (_line, _made, _now, _pose) = (-1, 0, null, default);
+        // On the desktop the strip fades out before the edges of the overlay cut it off. In the app window it runs off the sides.
+        Root.OpacityMask = Place == Place.Stage ? null : new LinearGradientBrush(
+            [new GradientStop(Colors.Transparent, 0), new GradientStop(Colors.Black, 0.15), new GradientStop(Colors.Black, 0.85), new GradientStop(Colors.Transparent, 1)],
+            new Point(0, 0), new Point(Root.Width, 0)) { MappingMode = BrushMappingMode.Absolute };
     }
 
     public override void Render(IReadOnlyList<Line> lines, int index, double t, double dt)
     {
-        if (index != _line && Math.Abs(t - _t) > 0.3) Reset();   // after a break or a jump in the song, the last line doesn't come back
-        if (Page.Children.Count == 0)
+        if (t < _t - 0.3 || index != _line && (t > _t + 0.3 || Way(lines[index]) != _way)) Reset();   // after a break or a jump in the song, the strip starts afresh
+        if (Page.Children.Count == 0) Page.Children.Add(_easel);
+        (_t, _line) = (t, index);
+        bool fresh = _frames.Count == 0;
+        if (fresh)
         {
-            Page.Children.Add(_shades);
-            Page.Children.Add(_easel);
-        }
-        if (Lrc.NextSungIndex(lines, index + 1) is int next and >= 0 && lines[next].Start - t is > 0 and < 0.16) index = next;   // a line rolls in just before it is sung
-        bool fresh = _rows.Count == 0;
-        if (index != _line)
-        {
+            _way = Way(lines[index]);
             Add(lines[index], index);
-            (_line, _word) = (index, -1);
+            _leader = _frames[0].Words[0].Word.Start - Lead > t ? _frames[0].At - _way * Pitch : double.NaN;
         }
-        _t = t;
+        while (Math.Abs(_frames[^1].At - _roll.Value) < 4 * Pitch && Lrc.NextSungIndex(lines, _frames[^1].Line + 1) is int next and >= 0 && Way(lines[next]) == _way) Add(lines[next], next);
 
-        // Up to three rows of the line stay in view, down to the newest. Until its first word, the line before stays.
-        int last = Math.Max(0, _rows.FindLastIndex(row => row.Line != _line || row.Cards[0].Word.Start - 0.16 <= t)), first = last;
-        double tallest = Place == Place.Stage ? Room.Height : Room.Height - 44;
-        double Tall(int from) => 2 * Radius * Math.Sin((_rows[last].Bottom - _rows[from].Top) / 2 / Radius);   // as seen, round the drum
-        while (first > 0 && last - first < 2 && _rows[first - 1].Line == _rows[last].Line && Tall(first - 1) <= tallest) first--;
-        double top = _rows[first].Top, bottom = _rows[last].Bottom, half = Tall(first) / 2;
-        double centre = Place switch { Place.Top => 14 + half, Place.Bottom => Room.Height - 14 - half, _ => Room.Height / 2 };
-        if (fresh) (_roll.Value, _middle.Value) = ((top + bottom) / 2, centre);
-        _roll.Pull((top + bottom) / 2, dt, 120, 17);
-        _middle.Pull(centre, dt, 120, 17);
-
-        // Every word swings the view another way.
-        var words = lines[index].Words;
-        int word = Enumerable.Range(0, words.Count).LastOrDefault(w => words[w].Start - Lead <= t, -1);
-        if (word != _word)
+        var now = _frames.FindLast(frame => frame.Words[0].Word.Start - Lead <= t);
+        double target = now?.At ?? _leader;
+        double near = now?.Size ?? 1;
+        var (size, swing) = Place == Place.Stage ? (1.14 * near, 1) : (0.47 + 0.47 * near, 0.6);   // on the desktop, no further than the overlay has room for
+        if (fresh) (_roll.Value, _size.Value) = (target, size);
+        if (now != _now)
         {
-            var random = new Random(index * 7919 + word);
-            int side = word % 2 == 0 ? 1 : -1;
-            _pose = (side * (7 + 9 * random.NextDouble()), 14 * (random.NextDouble() - 0.5), -side * 3 * random.NextDouble());
-            _word = word;
+            // Every word swings the view another way.
+            var random = new Random((int)(target / Pitch * 7919));
+            _pose = ((random.Next(2) * 2 - 1) * (5 + 9 * random.NextDouble()), 14 * (random.NextDouble() - 0.5), 6 * (random.NextDouble() - 0.5));
+            _now = now;
         }
+        _roll.Pull(target, dt, 560, 36);
+        _frames.RemoveAll(frame => _way * (_roll.Value - frame.At) > 5 * Pitch);
+
+        size = _size.Pull(size, dt, 110, 15);
         _view = Matrix3D.Identity;
-        _view.Rotate(new Quaternion(new Vector3D(0, 0, 1), _lean.Pull(_pose.Lean, dt, 45, 9)));
-        _view.Rotate(new Quaternion(new Vector3D(0, 1, 0), _yaw.Pull(_pose.Yaw, dt, 45, 9) + 3 * Math.Sin(t * 0.9)));
-        _view.Rotate(new Quaternion(new Vector3D(1, 0, 0), _pitch.Pull(_pose.Pitch, dt, 45, 9) + 2 * Math.Sin(t * 0.7 + 1)));
+        _view.Rotate(new Quaternion(new Vector3D(0, 0, 1), _way * -5 + _lean.Pull(swing * _pose.Lean, dt, 45, 9)));
+        _view.Rotate(new Quaternion(new Vector3D(0, 1, 0), _yaw.Pull(swing * _pose.Yaw, dt, 45, 9) + 2 * Math.Sin(t * 0.9)));
+        _view.Rotate(new Quaternion(new Vector3D(1, 0, 0), _pitch.Pull(swing * _pose.Pitch, dt, 45, 9) + 2 * Math.Sin(t * 0.7 + 1)));
         _view.Append(new Matrix3D(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1 / 950.0, 0, 0, 0, 1));   // perspective, from 950 units away
-        _view.Append(new Matrix3D(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, Room.Width / 2, _middle.Value, 0, 1));
-
-        for (int i = _rows.Count - 1; i >= 0; i--)
-        {
-            var row = _rows[i];
-            bool gone = row.Line != _line && _rows.Count > 1 && Math.Abs(row.Base - _roll.Value) > Radius * 1.5;
-            if (row.Cards.FindAll(card => Since(row, card) > 0) is { Count: > 0 } sung)
-            {
-                double shift = -(sung.Min(card => card.Left) + sung.Max(card => card.Far)) / 2;
-                if (!sung.Exists(card => card.Seen)) row.Shift.Value = shift;
-                row.Shift.Pull(shift, dt, 160, 20);
-            }
-            foreach (var card in row.Cards)
-            {
-                double since = Since(row, card), fade = Fade(row), off = Sweep(card, since).Off;
-                foreach (var (_, middle, shade) in card.Letters) Cast(shade, row, middle, fade * off);   // on its block a word needs none
-                Cast(card.PictureShade, row, card.PictureX, fade * Smooth((since - 0.15) / 0.2));
-            }
-            if (!gone) continue;
-            foreach (var card in row.Cards)
-            {
-                foreach (var (_, _, shade) in card.Letters) _shades.Children.Remove(shade);
-                _shades.Children.Remove(card.PictureShade);
-            }
-            _rows.RemoveAt(i);
-        }
+        _view.Append(new Matrix3D(size, 0, 0, 0, 0, size, 0, 0, 0, 0, 1, 0, Room.Width / 2, Room.Height / 2, 0, 1));
         _easel.InvalidateVisual();
     }
 
-    /// <summary>Lays the soft shade of a letter or picture under it, turned and squeezed as it is.</summary>
-    void Cast(UIElement? shade, Row row, double x, double opacity)
+    static int Way(Line line) => line.Text.Any(c => c is >= '\u0590' and <= '\u08FF') ? -1 : 1;
+
+    const int Grain = 10;
+    /// <summary>How the strip curves away from the lamp, every so many units along it: across, up and back, and which way it faces there.</summary>
+    static readonly (double X, double Y, double Z, double Turn)[] Curve = Bent();
+
+    static (double, double, double, double)[] Bent()
     {
-        if (shade is null) return;
-        shade.Opacity = opacity;
-        Point at = See(row, x, 0);
-        Vector across = See(row, x + 1, 0) - at, down = See(row, x, 1) - at;
-        shade.RenderTransform = new MatrixTransform(across.X, across.Y, down.X, down.Y, at.X - across.X * x, at.Y - across.Y * x);
+        var curve = new (double X, double Y, double Z, double Turn)[400];
+        for (int i = 1; i < curve.Length; i++)
+        {
+            double turn = 0.66 * (1 - Math.Exp(-(i - 0.5) * Grain / 440));
+            var last = curve[i - 1];
+            curve[i] = (last.X + Grain * Math.Cos(turn), last.Y + Grain * 0.17 * turn, last.Z + Grain * Math.Sin(turn), turn);
+        }
+        return curve;
     }
 
-    /// <summary>How far a word's block has swept on, from the left, and off again, to the right.</summary>
-    (double On, double Off) Sweep(Card card, double since) => (Smooth(since / 0.16), since == Long ? 1 : Smooth((_t - card.Until) / 0.16));
-
-    /// <summary>Seconds since a word began to move. Words already sung stay so when the song jumps back past them.</summary>
-    double Since(Row row, Card card)
+    /// <summary>Where a point of the strip shows: so far along it, and so far below its middle.</summary>
+    Point See(double along, double down)
     {
-        double since = _t - card.Word.Start + Lead;
-        return since <= 0 && row.Line != _line && card.Seen ? Long : since;
-    }
-
-    /// <summary>How much of a row shows: it fades as it rolls away, and before an edge of the overlay cuts it off, unless that is the edge of the screen.</summary>
-    double Fade(Row row)
-    {
-        double angle = Math.Abs((row.Top + row.Bottom) / 2 - _roll.Value) / Radius;
-        if (angle > 1.3) return 0;
-        double top = See(row, 0, row.Top - row.Base).Y, bottom = See(row, 0, row.Bottom - row.Base).Y;
-        double clear = Place switch { Place.Stage => top + 40, Place.Top => Math.Min(bottom + 8, Room.Height - bottom), Place.Bottom => top, _ => Math.Min(top, Room.Height - bottom) };
-        return (1 - Smooth((angle - 0.75) / 0.45)) * Smooth((clear - 8) / 22);
-    }
-
-    /// <summary>Where a point of a row shows: so far across, so far below the baseline, and so far out from the drum's face.</summary>
-    Point See(Row row, double x, double y, double rise = 0)
-    {
-        x += row.Shift.Value;
-        double angle = (row.Base + y - _roll.Value) / Radius, r = Radius + rise - x * x / 1900;   // the drum is a barrel: its ends fall away
-        var seen = _view.Transform(new Point3D(x, r * Math.Sin(angle), Radius - r * Math.Cos(angle)));
+        along -= _roll.Value;
+        double far = Math.Min(Math.Abs(along) / Grain, Curve.Length - 1.001), side = Math.Sign(along);
+        int i = (int)far;
+        double part = far - i;
+        var (a, b) = (Curve[i], Curve[i + 1]);
+        var (sin, cos) = Math.SinCos(side * (a.Turn + (b.Turn - a.Turn) * part));
+        var (away, up) = Math.SinCos(0.32 * Math.Pow(Math.Tanh(along / 420), 3));   // it twists a little too
+        var seen = _view.Transform(new Point3D(
+            side * (a.X + (b.X - a.X) * part) - down * away * sin,
+            -_way * side * (a.Y + (b.Y - a.Y) * part) + down * up,
+            a.Z + (b.Z - a.Z) * part + down * away * cos));
         return new Point(seen.X, seen.Y);
     }
 
     /// <summary>From 0 to 1 on a spring, so long after it was let go: past the mark, back, and still.</summary>
     static double Settle(double since) => since <= 0 ? 0 : 1 - Math.Exp(-9.5 * since) * (Math.Cos(15 * since) + 0.63 * Math.Sin(15 * since));
 
+    /// <summary>How far a place on the strip is in the light, 0 to 1.</summary>
+    double Lit(double along) => Math.Exp(-Math.Pow((along - _roll.Value) / (0.75 * Pitch), 2));
+
     void Paint(DrawingContext dc)
     {
-        foreach (var row in _rows)
+        double gate = _roll.Value;
+        Color film = Palette.Mix(Colours.Ink, Colors.Black, 0.35), warm = Palette.Mix(Colours.Text, Colors.White, 0.4);
+
+        // The strip, as far as it can be seen.
+        const double Step = 32;
+        double from = gate, to = gate;
+        while (from > gate - 3500 && See(from, 0).X > -90) from -= Step;
+        while (to < gate + 3500 && See(to, 0).X < Room.Width + 90) to += Step;
+        var marks = Enumerable.Range(0, (int)Math.Round((to - from) / Step) + 1).Select(i => from + i * Step).ToList();
+        var strip = Shape([[.. marks.Select(s => See(s, -Edge)), .. marks.AsEnumerable().Reverse().Select(s => See(s, Edge))]]);
+        dc.DrawGeometry(Solid(film), null, strip);
+
+        // The holes along both edges.
+        const double Apart = Pitch / Holes;
+        for (double s = Math.Floor(from / Apart) * Apart + Apart / 2; s < to; s += Apart)
+            Fill(dc, Solid(Palette.Mix(film, warm, 0.16 + 0.8 * Lit(s))), Lay(Hole, s, -High / 2 - Band * 0.45), Lay(Hole, s, High / 2 + Band * 0.45));
+
+        // Light spills round the frame in the lamp.
+        Color lamp = _now?.Tint ?? Colours.Text;
+        double middle = _now?.At ?? _leader, bright = Lit(middle);
+        var spill = new RadialGradientBrush([new GradientStop(Palette.Fade(lamp, 0.5 * bright), 0.5), new GradientStop(Palette.Fade(lamp, 0.16 * bright), 0.75), new GradientStop(Palette.Fade(lamp, 0), 1)]);
+        spill.Freeze();
+        if (Place != Place.Stage) dc.PushClip(strip);   // but not onto other windows
+        dc.DrawEllipse(spill, null, See(middle, 0), Wide * 0.95, High * 1.02);
+        if (Place != Place.Stage) dc.Pop();
+
+        if (_leader > from - Pitch && _leader < to + Pitch) Count(dc, film);
+        foreach (var frame in _frames)
         {
-            double fade = Fade(row);
-            if (fade < 0.01) continue;
-            foreach (var card in row.Cards)
+            if (frame.At < from - Pitch || frame.At > to + Pitch) continue;
+            double since = _t - frame.Words[0].Word.Start + Lead, burnt = Smooth(since / 0.07), light = Lit(frame.At);
+            double flash = since > 0 ? Math.Exp(-since / 0.09) * Math.Min(1, frame.Rest / 0.6) : 0;   // softer in fast lines, which would flicker
+            Color exposed = Palette.Mix(Palette.Mix(film, frame.Tint, 0.56 + 0.44 * light), Colors.White, 0.65 * flash);
+            Color ground = Palette.Mix(Palette.Mix(film, frame.Tint, 0.13), exposed, burnt);
+            var plate = Shape([Lay(Plate, frame.At)]);
+            dc.DrawGeometry(Glow(ground, light * burnt), null, plate);
+            Fill(dc, Solid(Palette.Mix(film, Colours.Second, 0.3 + 0.5 * light)), Lay(frame.Print, frame.At));
+
+            if (frame.Picture is { } picture && since > 0)
             {
-                double since = Since(row, card);
-                if (since <= 0) continue;
-                card.Seen = true;
-                double middle = card.Size * -0.36, shown = fade * Math.Min(1, since / 0.05);
-
-                // A word flips up from left to right, like flaps on a station board.
-                double Turned(double x) => since > 1 ? 1 : Settle(since - 0.08 * (x - card.Left) / (card.Right - card.Left));
-                Point Bend(Point p)
-                {
-                    double turn = 1.5 * (1 - Turned(p.X)), up = p.Y - middle;
-                    return See(row, p.X, middle + up * Math.Cos(turn), -up * Math.Sin(turn) + 60 * turn);
-                }
-                void Type(Color color, Func<double, bool> which) =>
-                    Draw(dc, card.Letters.Where(letter => which(letter.Middle) && Turned(letter.Middle) > 0.05).SelectMany(letter => letter.Rings), Palette.Fade(color, shown), Bend);
-
-                var (on, off) = Sweep(card, since);
-                double pad = card.Size * 0.1, wide = card.Right - card.Left + 2 * pad, from = card.Left - pad + wide * off, to = card.Left - pad + wide * on;
-                if (to - from > 0.5)
-                {
-                    const int Parts = 12;
-                    double high = card.Size * -0.81, low = card.Foot;
-                    var edge = Enumerable.Range(0, Parts + 1).Select(i => new Point(from + (to - from) * i / Parts, high)).Concat(Enumerable.Range(0, Parts + 1).Select(i => new Point(to - (to - from) * i / Parts, low)));
-                    Draw(dc, [[.. edge]], Palette.Fade(Block, shown), Bend);
-                }
-                Type(Sung, x => x < from || x > to);
-                Type(Hot, x => x >= from && x <= to);
-
-                if (card.Picture is null || since < 0.1) continue;
-                // The picture spins in just after, floating a little off the drum.
-                double grown = Settle(since - 0.1), spin = 2.8 * (1 - grown) + 1.6 * card.Lean, tilt = card.Lean + 0.07 * Math.Sin(_t * 2.3 + card.Lean * 40);
-                Draw(dc, card.Picture, Palette.Fade(Block, fade * Math.Min(1, (since - 0.1) / 0.05)), p =>
-                {
-                    double x = grown * (p.X * Math.Cos(tilt) - p.Y * Math.Sin(tilt)), y = grown * (p.X * Math.Sin(tilt) + p.Y * Math.Cos(tilt));
-                    return See(row, card.PictureX + x * Math.Cos(spin), middle + y, 22 + x * Math.Sin(spin));
-                });
+                double grown = 1 + 0.35 * (1 - Settle(since)), tilt = frame.Lean + 0.05 * Math.Sin(_t * 1.7 + frame.Lean * 40);
+                var turn = new Matrix(grown * Math.Cos(tilt), grown * Math.Sin(tilt), -grown * Math.Sin(tilt), grown * Math.Cos(tilt), 0, 0);
+                dc.PushClip(plate);
+                Fill(dc, Solid(Palette.Mix(ground, frame.Drawn, (0.3 + 0.3 * light) * burnt)), Lay(picture, frame.At, turn));
+                dc.Pop();
+            }
+            foreach (var (word, rings) in frame.Words)
+            {
+                double sung = _t - word.Start + Lead, pop = sung > 0 ? 1.1 - 0.1 * Settle(sung) : 1;
+                Color waiting = Palette.Mix(Palette.Mix(ground, frame.Tint, 0.5), Palette.Mix(ground, film, 0.45), burnt);   // a pale word on the negative, a faint one on the print
+                Fill(dc, Solid(Palette.Mix(waiting, Palette.Mix(film, ground, 0.04), Smooth(sung / 0.07))), Lay(rings, frame.At, new Matrix(pop, 0, 0, pop, 0, 0)));
             }
         }
+
+        // Light catches the film's edges.
+        Trace(dc, marks.Select(s => See(s, -Edge)), new Pen(Solid(Palette.Fade(warm, 0.42)), 1.2));
+        Trace(dc, marks.Select(s => See(s, Edge)), new Pen(Solid(Palette.Fade(warm, 0.2)), 1.2));
     }
 
-    static void Draw(DrawingContext dc, IEnumerable<Point[]> rings, Color color, Func<Point, Point> bend)
+    /// <summary>The frame before the first word counts down to it, as at the start of an old film.</summary>
+    void Count(DrawingContext dc, Color film)
+    {
+        double left = _frames[0].Words[0].Word.Start - _t, light = Lit(_leader), swept = left > 0 ? Math.Ceiling(left) - left : 0;
+        if (Math.Abs(_frames[0].At - _leader) > Pitch + 1) return;   // the first word has rolled out of sight
+        Point Round(double radius, double part) => See(_leader + radius * Math.Sin(2 * Math.PI * part), -radius * Math.Cos(2 * Math.PI * part));
+        Color ground = Palette.Mix(film, Colours.Text, 0.25 + 0.5 * light);
+        var plate = Shape([Lay(Plate, _leader)]);
+        dc.DrawGeometry(Glow(ground, light), null, plate);
+        dc.PushClip(plate);
+        if (swept > 0.01) Fill(dc, Solid(Palette.Mix(ground, film, 0.22)), [See(_leader, 0), .. Enumerable.Range(0, 25).Select(i => Round(Wide, swept * i / 24))]);
+        var pen = new Pen(Solid(Palette.Mix(film, ground, 0.12)), 1.8);
+        Trace(dc, [See(_leader - Wide / 2, 0), See(_leader + Wide / 2, 0)], pen);
+        Trace(dc, [See(_leader, -High / 2), See(_leader, High / 2)], pen);
+        foreach (double radius in new[] { 60, 68 }) Trace(dc, Enumerable.Range(0, 49).Select(i => Round(radius, i / 48.0)), pen);
+        int number = Math.Max(1, (int)Math.Ceiling(left));
+        if (!_digits.TryGetValue(number, out var digit)) _digits[number] = digit = Set([new Word($"{number}", 0, 0)], (0, 1), 84, 0)[0].Rings;
+        Fill(dc, Solid(film), Lay(digit, _leader));
+        dc.Pop();
+    }
+
+    /// <summary>A colour with light coming through it: brighter in the middle, deeper in the corners.</summary>
+    static Brush Glow(Color color, double strength)
+    {
+        if (strength < 0.02) return Solid(color);
+        var glow = new RadialGradientBrush(Palette.Mix(color, Colors.White, 0.2 * strength), Palette.Mix(color, Colors.Black, 0.2 * strength)) { RadiusX = 0.75, RadiusY = 0.85 };
+        glow.Freeze();
+        return glow;
+    }
+
+    static readonly Point[] Hole = Rounded(13, 17, 4, 1), Plate = Rounded(Wide, High, 9, 8);
+
+    /// <summary>A rectangle with rounded corners round (0, 0), as points; its long sides in parts, so that they can bend.</summary>
+    static Point[] Rounded(double wide, double high, double round, int parts)
+    {
+        double x = wide / 2 - round, y = high / 2 - round;
+        IEnumerable<Point> Corner(double cx, double cy, int from) => Enumerable.Range(0, 4).Select(i => (from + i * 30) * Math.PI / 180).Select(a => new Point(cx + round * Math.Cos(a), cy + round * Math.Sin(a)));
+        IEnumerable<Point> Side(int way) => Enumerable.Range(1, parts - 1).Select(i => new Point(way * (x - 2 * x * i / parts), way * high / 2));
+        return [.. Corner(x, -y, -90), .. Corner(x, y, 0), .. Side(1), .. Corner(-x, y, 90), .. Corner(-x, -y, 180), .. Side(-1)];
+    }
+
+    /// <summary>Points round a place on the strip, as they show.</summary>
+    Point[] Lay(Point[] ring, double at, double down = 0) => Array.ConvertAll(ring, p => See(at + p.X, down + p.Y));
+
+    Point[][] Lay(Point[][] rings, double at, Matrix turn = default) => Array.ConvertAll(rings, ring => Array.ConvertAll(ring, p =>
+    {
+        p = turn.Transform(p);
+        return See(at + p.X, p.Y);
+    }));
+
+    static void Fill(DrawingContext dc, Brush brush, params Point[][] rings) => dc.DrawGeometry(brush, null, Shape(rings));
+
+    static Geometry Shape(Point[][] rings)
     {
         var shape = new StreamGeometry { FillRule = FillRule.Nonzero };
         using (var pen = shape.Open())
             foreach (var ring in rings)
             {
-                pen.BeginFigure(bend(ring[0]), isFilled: true, isClosed: true);
-                pen.PolyLineTo([.. ring.Skip(1).Select(bend)], isStroked: false, isSmoothJoin: false);
+                pen.BeginFigure(ring[0], isFilled: true, isClosed: true);
+                pen.PolyLineTo(new ArraySegment<Point>(ring, 1, ring.Length - 1), isStroked: false, isSmoothJoin: false);
             }
         shape.Freeze();
-        dc.DrawGeometry(Solid(color), null, shape);
+        return shape;
+    }
+
+    static void Trace(DrawingContext dc, IEnumerable<Point> points, Pen pen)
+    {
+        var line = new StreamGeometry();
+        using (var to = line.Open())
+        {
+            to.BeginFigure(points.First(), isFilled: false, isClosed: false);
+            to.PolyLineTo([.. points.Skip(1)], isStroked: true, isSmoothJoin: true);
+        }
+        line.Freeze();
+        dc.DrawGeometry(null, pen, line);
     }
 
     /// <summary>A shape's outlines as points close enough together to be bent one by one.</summary>
-    Point[][] Rings(Geometry shape, Vector move) => [.. shape.GetFlattenedPathGeometry(0.2 / Math.Max(0.2, RenderScale * Zoom), ToleranceType.Absolute).Figures
-        .Select(figure => figure.Segments.SelectMany(segment => segment is PolyLineSegment many ? many.Points : [((LineSegment)segment).Point]).Prepend(figure.StartPoint).Select(p => p + move).ToArray())];
+    Point[][] Rings(Geometry shape, Matrix place) => [.. shape.GetFlattenedPathGeometry(0.2 / Math.Max(0.2, RenderScale * Zoom), ToleranceType.Absolute).Figures
+        .Select(figure => figure.Segments.SelectMany(segment => segment is PolyLineSegment many ? many.Points : [((LineSegment)segment).Point]).Prepend(figure.StartPoint).Select(place.Transform).ToArray())];
 
-    /// <summary>Puts a line on the drum, below what is there and out of sight of it.</summary>
+    /// <summary>Puts a line on the film, after what is there.</summary>
     void Add(Line line, int index)
     {
-        var face = Pick("Segoe UI Variable Display, Segoe UI", FontWeights.Bold);
-        var random = new Random(index * 7919 + line.Words.Count);
         var words = line.Words;
+        var random = new Random(index * 7919 + words.Count);
         var stack = Stack(words);
-        int star = Stressed(words), starred = stack.FindIndex(row => star < row.From + row.Count);
-        double y = _rows.Count > 0 ? _rows[^1].Bottom + Radius : 0;
-        for (int r = 0; r < stack.Count; r++)
+        int star = Stressed(words);
+        double at = _frames.Count > 0 ? _frames[^1].At + _way * Pitch * 1.5 : 0;
+        for (int k = 0; k < stack.Count; k++, at += _way * Pitch)
         {
-            var (from, count) = stack[r];
-            // The word that carries the line is big, and big and small rows take turns from there. Little words stay little.
-            var little = words.Select(IsMinor).ToList();
-            bool plain = Enumerable.Range(from, count).All(w => little[w]);
-            double size = Big * (plain ? 0.46 : (r - starred) % 2 == 0 ? 1 : 0.58);
-            var spelled = new List<(Geometry Shape, double X, double Width)>[words.Count];
-            var pictures = new Geometry?[words.Count];
-            var widths = new double[words.Count];
-            double[] across;
-            double Tall(int w) => little[w] && !plain ? size * 0.52 : size;
-            while (true)
+            var (from, count) = stack[k];
+            int last = from + count - 1;
+            bool plain = Enumerable.Range(from, count).All(w => IsMinor(words[w]));
+            // Little words go small, above the one they lead up to.
+            List<(Word, Point[][])> set = count > 1 && !plain && !words[last].Glued
+                ? [.. Set(words, (from, count - 1), 32, -High / 2 + 34), .. Set(words, (last, 1), 84, 22)]
+                : Set(words, (from, count), plain ? 62 : 118, 0);
+            var (tint, drawn) = (_made % 4) switch
             {
-                for (int w = from; w < from + count; w++)
-                {
-                    string text = Plain(words[w]);
-                    spelled[w] = Spell(text, face, Tall(w));
-                    pictures[w] = Pictures.Draw(text, Tall(w) * 0.7);
-                    widths[w] = spelled[w].Max(letter => letter.X + letter.Width) + (pictures[w] is null ? 0 : Tall(w) * (w + 1 < words.Count && words[w + 1].Glued ? 1.12 : 0.9));
-                }
-                across = Across(words, widths, (from, count), size * 0.24);
-                double wide = -2 * across.Min();
-                if (wide <= Room.Width - 80 || size < 20) break;
-                size *= 0.98 * (Room.Width - 80) / wide;
-            }
-
-            var row = new Row { Line = index, Top = y, Base = y + size * 0.76, Bottom = y + size * 0.76, Cards = [] };
-            for (int i = 0; i < count; i++)
+                0 => (Colours.Accent, Colours.Text),
+                2 => (Colours.Second, Colours.Text),
+                1 => (Colours.Text, Colours.Second),
+                _ => (Colours.Text, Colours.Accent),
+            };
+            int number = _made++ % 36 + 1;
+            _frames.Add(new Frame
             {
-                int w = from + i;
-                double x = across[i], right = x + spelled[w].Max(letter => letter.X + letter.Width), tall = Tall(w);
-                double low = Math.Max(0, spelled[w].Max(letter => letter.Shape.Bounds is { IsEmpty: false } ink ? ink.Bottom : 0));
-                row.Bottom = Math.Max(row.Bottom, row.Base + low);
-                var card = new Card
-                {
-                    Word = words[w], Until = w + 1 < words.Count ? Math.Min(words[w + 1].Start - Lead, words[w].End + 0.5) : words[w].End + 0.35,
-                    Left = x, Right = right, Size = tall, Foot = low + tall * 0.09, Lean = (random.NextDouble() - 0.5) * 0.5, PictureX = right + tall * 0.58,
-                    Letters = [.. spelled[w].Select(letter => (Rings(letter.Shape, new Vector(x + letter.X, 0)), x + letter.X + letter.Width / 2, Shade(letter.Shape, x + letter.X, 0, tall)))],
-                };
-                if (pictures[w] is { } picture) (card.Picture, card.PictureShade) = (Rings(picture, default), Shade(picture, card.PictureX, tall * -0.36, tall));
-                row.Cards.Add(card);
-            }
-            _rows.Add(row);
-            y = row.Bottom + Big * 0.24;
+                Line = index, At = at, Tint = tint, Drawn = drawn, Words = set, Lean = (random.NextDouble() - 0.5) * 0.4,
+                Size = plain ? 0.94 : star >= from && star <= last ? 1.2 : 1,
+                Rest = (k + 1 < stack.Count ? words[stack[k + 1].From].Start : line.End) - words[from].Start,
+                Print = [.. Small(number % 2 == 0 ? "WORDGLOW" : "SAFETY FILM", 0, -Edge + 6.3), .. Small($"{number}", -Wide / 2 + 14, Edge - 1.6), .. Small($"{number}A", 8, Edge - 1.6)],
+                Picture = Pictures.Draw(Plain(words[last]), High * 0.98) is { } picture ? Rings(picture, Matrix.Identity) : null,
+            });
         }
     }
 
-    /// <summary>What keeps a shape readable over light windows. The app window needs none.</summary>
-    Canvas? Shade(Geometry shape, double x, double y, double size)
+    Point[][] Small(string text, double x, double y) => Rings(Draw(text, Type, 7).Shape, new Matrix(1, 0, 0, 1, x, y));
+
+    /// <summary>Sets words in capitals side by side, centred so far below a frame's middle: as tall as asked, but no wider than the frame, and a little stretched if need be.</summary>
+    List<(Word Word, Point[][] Rings)> Set(IReadOnlyList<Word> words, (int From, int Count) row, double tall, double middle)
     {
-        if (Place == Place.Stage) return null;
-        var shade = new Canvas { Opacity = 0 };
-        Put(shade, Halo(shape, size), x, y);
-        _shades.Children.Add(Cached(shade, 0.4));
-        return shade;
+        var shapes = Enumerable.Range(row.From, row.Count).Select(w => Draw(Plain(words[w]).ToUpper(CultureInfo.InvariantCulture), Type, 100)).ToList();
+        var widths = new double[words.Count];
+        for (int i = 0; i < row.Count; i++) widths[row.From + i] = shapes[i].Width;
+        var across = Across(words, widths, row, 26);
+        var ink = Rect.Empty;
+        for (int i = 0; i < row.Count; i++)
+            if (shapes[i].Shape.Bounds is { IsEmpty: false } bounds) ink.Union(Rect.Offset(bounds, across[i], 0));
+        if (ink.IsEmpty) ink = new Rect(0, 0, 1, 1);
+        double x = Math.Min((Wide - 30) / ink.Width, tall / ink.Height), y = Math.Min(tall / ink.Height, x * 1.55);
+        return [.. Enumerable.Range(0, row.Count).Select(i => (words[row.From + i], Rings(shapes[i].Shape, new Matrix(x, 0, 0, y, (across[i] - ink.X - ink.Width / 2) * x, middle - (ink.Y + ink.Height / 2) * y))))];
     }
 
     /// <summary>
-    /// A row for every word, except that little ones share, with each other or with the word they lead up to, and so do words
+    /// A frame for every word, except that little ones share, with each other or with the word they lead up to, and so do words
     /// sung too fast to follow one by one: (first word, how many).
     /// </summary>
     internal static List<(int From, int Count)> Stack(IReadOnlyList<Word> words)
@@ -331,7 +354,7 @@ public sealed class ReelStyle : LyricStyle
                 Word before = words[i - 1], word = words[i];
                 int more = Bare(word.Text).Length;
                 bool quick = word.Start - words[from].Start < 0.3;
-                bool joins = word.Glued ? letters + more <= 6
+                bool joins = word.Glued ? letters + more <= 4
                     : !Pauses(before) && (quick && letters + more <= 10 || IsMinor(before) && (IsMinor(word) ? letters + more <= 8 : letters <= 3 && letters + more <= 9));
                 if (!joins) break;
                 letters += more;

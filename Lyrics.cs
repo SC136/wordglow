@@ -11,55 +11,114 @@ namespace WordGlow;
 public sealed record Word(string Text, double Start, double End, bool Glued = false);
 public sealed record Line(double Start, double End, string Text, IReadOnlyList<Word> Words);
 
+/// <summary>Keeps one lookup current while the player reports the title and length in separate updates.</summary>
+sealed class LyricLookup
+{
+    CancellationTokenSource? _request;
+    double _duration, _candidate;
+    int _retries;
+    long _retryAt = long.MaxValue;
+
+    public void Reset()
+    {
+        _request?.Cancel();
+        _request?.Dispose();
+        _request = null;
+        _candidate = 0;
+        _retries = 0;
+        _retryAt = long.MaxValue;
+    }
+
+    /// <summary>Called on each poll. Ignore missing times and small fluctuations. Confirm a correction twice
+    /// so a single bad sample or a moving end time doesn't continually restart the search.</summary>
+    public CancellationToken? Poll(double duration, long now)
+    {
+        if (_request is not null)
+        {
+            bool corrected = duration > 0 && (_duration <= 0 || Math.Abs(duration - _duration) >= 1);
+            if (corrected)
+            {
+                if (_candidate == 0 || Math.Abs(_candidate - duration) > 0.05)
+                {
+                    _candidate = duration;
+                    return null;
+                }
+                Reset();
+            }
+            else
+            {
+                _candidate = 0;
+                if (now < _retryAt) return null;
+                _request.Dispose();
+            }
+        }
+        _duration = duration;
+        _retryAt = long.MaxValue;
+        _request = new();
+        return _request.Token;
+    }
+
+    public bool Retry(long now)
+    {
+        if (_retries >= 2) return false;
+        _retryAt = now + (_retries == 0 ? 3000 : 10000);
+        _retries++;
+        return true;
+    }
+}
+
 /// <summary>Looks up time-synced lyrics on LRCLIB, a free community lyrics database (no account or key).</summary>
 public static partial class Lyrics
 {
     static readonly HttpClient Http = MakeClient();
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    static readonly Dictionary<string, IReadOnlyList<Line>?> Cache = [];
+    static readonly Dictionary<string, IReadOnlyList<Line>> Cache = [];
 
     sealed record Hit(string? TrackName, string? ArtistName, double? Duration, bool Instrumental, string? SyncedLyrics);
 
     static HttpClient MakeClient()
     {
         var http = new HttpClient { BaseAddress = new Uri("https://lrclib.net/"), Timeout = TimeSpan.FromSeconds(10) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("WordGlow/0.1 (desktop lyrics overlay)");
+        var version = typeof(Lyrics).Assembly.GetName().Version!.ToString(3);
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"WordGlow/{version} (https://github.com/SC136/wordglow)");
         return http;
     }
 
     /// <summary>Synced lyrics for a track, or null when LRCLIB has none. Throws when LRCLIB can't be reached.</summary>
-    public static async Task<IReadOnlyList<Line>?> FindAsync(string title, string artist, string album, double duration)
+    public static async Task<IReadOnlyList<Line>?> FindAsync(string title, string artist, string album, double duration, CancellationToken cancel = default)
     {
         string key = $"{artist}\n{title}\n{album}\n{Math.Round(duration)}";
         if (Cache.TryGetValue(key, out var cached)) return cached;
 
         string clean = CleanTitle(title), first = FirstArtist(artist);
-        var hit = await Exact(title, artist, album, duration)
-            ?? Best(await Search(Query(("track_name", clean), ("artist_name", first))), duration)
+        var hit = await Exact(title, artist, album, duration, cancel)
+            ?? Best(await Search(Query(("track_name", clean), ("artist_name", first)), cancel), duration)
             // Video titles often read "Artist - Song", so search the title text on its own.
-            ?? Best(await Search(Query(("q", title.Contains(" - ") ? clean : $"{clean} {first}"))), duration);
+            ?? Best(await Search(Query(("q", title.Contains(" - ") ? clean : $"{clean} {first}")), cancel), duration);
 
-        IReadOnlyList<Line>? lines = hit?.SyncedLyrics is { Length: > 0 } lrc ? Lrc.Parse(lrc, duration) : null;
+        if (hit?.SyncedLyrics is not { Length: > 0 } lrc) return null;
+        var lines = Lrc.Parse(lrc, duration);
+        if (Lrc.NextSungIndex(lines, 0) < 0) return null;
         Cache[key] = lines;
         return lines;
     }
 
-    static async Task<Hit?> Exact(string title, string artist, string album, double duration)
+    static async Task<Hit?> Exact(string title, string artist, string album, double duration, CancellationToken cancel)
     {
         if (artist.Length == 0 || album.Length == 0 || duration <= 0) return null;   // the exact lookup needs all four
         var hit = await Fetch<Hit>("api/get?" + Query(("track_name", title), ("artist_name", artist), ("album_name", album),
-            ("duration", Math.Round(duration).ToString(CultureInfo.InvariantCulture))));
+            ("duration", Math.Round(duration).ToString(CultureInfo.InvariantCulture))), cancel);
         return hit is { Instrumental: false, SyncedLyrics.Length: > 0 } ? hit : null;
     }
 
-    static async Task<Hit[]> Search(string query) => await Fetch<Hit[]>("api/search?" + query) ?? [];
+    static async Task<Hit[]> Search(string query, CancellationToken cancel) => await Fetch<Hit[]>("api/search?" + query, cancel) ?? [];
 
-    static async Task<T?> Fetch<T>(string url)
+    static async Task<T?> Fetch<T>(string url, CancellationToken cancel)
     {
-        using var response = await Http.GetAsync(url);
-        if ((int)response.StatusCode is >= 400 and < 500) return default;   // not found or unusable query: no lyrics, not an outage
+        using var response = await Http.GetAsync(url, cancel);
+        if ((int)response.StatusCode is 400 or 404 or 422) return default;
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<T>(Json);
+        return await response.Content.ReadFromJsonAsync<T>(Json, cancel);
     }
 
     /// <summary>The closest-length synced result; a different cut of the song would put every line off.</summary>

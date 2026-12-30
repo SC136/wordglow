@@ -1,6 +1,7 @@
 <Window x:Class="WordGlow.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="clr-namespace:WordGlow"
         Title="WordGlow" Icon="app.ico" Width="1200" Height="800" MinWidth="940" MinHeight="640"
         WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
         Background="#FF0B0B0E" Foreground="White"
@@ -71,6 +72,30 @@
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
             <Setter Property="Template" Value="{StaticResource PillTemplate}"/>
+        </Style>
+
+        <!-- A round button of the play bar. Its mark is drawn, because the icon fonts of Windows 10 and 11 only have thin ones. -->
+        <Style x:Key="Round" TargetType="Button" BasedOn="{StaticResource Pill}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Width" Value="38"/>
+            <Setter Property="Padding" Value="0"/>
+        </Style>
+        <Style x:Key="Mark" TargetType="Path">
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="Fill" Value="White"/>
+            <Setter Property="Stroke" Value="White"/>
+            <Setter Property="StrokeThickness" Value="2"/>
+            <Setter Property="StrokeLineJoin" Value="Round"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+        </Style>
+        <Style x:Key="Time" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="MinWidth" Value="40"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
         </Style>
 
         <Style x:Key="Caption" TargetType="Button">
@@ -198,6 +223,36 @@
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Box" Property="Opacity" Value="0.35"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- One of the PC's screens, to put the lyrics on. A lone one is there to be looked at. -->
+        <Style x:Key="Screen" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Tag" Value="14"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid Background="Transparent">
+                            <ContentPresenter x:Name="Face" Margin="2" Opacity="0.45"/>
+                            <Border x:Name="Ring" CornerRadius="11" BorderBrush="#38FFFFFF" BorderThickness="1"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Face" Property="Opacity" Value="0.8"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Face" Property="Opacity" Value="1"/>
+                                <Setter TargetName="Ring" Property="BorderBrush" Value="White"/>
+                                <Setter TargetName="Ring" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Ring" Property="BorderBrush" Value="#38FFFFFF"/>
+                                <Setter TargetName="Ring" Property="BorderThickness" Value="1"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -436,29 +491,58 @@
 
             <StackPanel x:Name="Dock" Grid.Row="2" Margin="0,0,0,24">
                 <Viewbox Margin="22,0" MaxWidth="1500">
-                    <UniformGrid x:Name="Tiles" Columns="9" Width="1460" Height="98" KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="Style"/>
+                    <UniformGrid x:Name="Tiles" Columns="8" Width="1298" Height="98" KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="Style"/>
                 </Viewbox>
-                <Grid Margin="28,20,28,0" Height="48">
+                <DockPanel x:Name="Bar" Margin="28,14,28,0" Height="20">
+                    <TextBlock x:Name="Elapsed" Style="{StaticResource Time}"/>
+                    <TextBlock x:Name="Length" Style="{StaticResource Time}" TextAlignment="Right" DockPanel.Dock="Right"/>
+                    <app:SeekBar x:Name="Seek" SmallChange="5" LargeChange="30" Cursor="Hand" FocusVisualStyle="{StaticResource FocusRing}" Tag="10" AutomationProperties.Name="Song position, in seconds"/>
+                </DockPanel>
+                <Grid Margin="28,8,28,0" Height="48">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition/>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition x:Name="Side"/>
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="Art" Width="48" Height="48" CornerRadius="10">
-                        <TextBlock x:Name="Note" Text="&#xEC4F;" FontFamily="{StaticResource Icons}" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <StackPanel Grid.Column="1" Margin="14,0,24,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="SongTitle" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock x:Name="SongDetail" Foreground="{StaticResource Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
-                    </StackPanel>
-                    <ToggleButton x:Name="ShowLyrics" Grid.Column="2" Style="{StaticResource Switch}" Content="Show on desktop" Margin="0,0,20,0" VerticalAlignment="Center"/>
-                    <ToggleButton x:Name="Tune" Grid.Column="3" Style="{StaticResource Pill}" VerticalAlignment="Center" AutomationProperties.Name="Tune">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE9E9;" FontFamily="{StaticResource Icons}" FontSize="14" FontWeight="Normal" VerticalAlignment="Center" Margin="0,1,9,0"/>
-                            <TextBlock Text="Tune"/>
+                    <DockPanel>
+                        <Border x:Name="Art" Width="48" Height="48" CornerRadius="10">
+                            <TextBlock x:Name="Note" Text="&#xEC4F;" FontFamily="{StaticResource Icons}" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="14,0,24,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="SongTitle" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <Grid Margin="0,2,0,0" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="SongArtist" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="SongState" Grid.Column="1" Foreground="{StaticResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                            </Grid>
                         </StackPanel>
-                    </ToggleButton>
+                    </DockPanel>
+                    <StackPanel x:Name="Transport" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="Back" Style="{StaticResource Round}" AutomationProperties.Name="Previous song">
+                            <Path Style="{StaticResource Mark}" Data="M17.5,7 L10,12 L17.5,17 Z M6.5,7 L6.5,17"/>
+                        </Button>
+                        <Button x:Name="Play" Style="{StaticResource Round}" Background="{StaticResource Glass}" Margin="10,0">
+                            <Grid>
+                                <Path x:Name="PlayMark" Style="{StaticResource Mark}" Data="M9,6.5 L18,12 L9,17.5 Z"/>
+                                <Path x:Name="PauseMark" Style="{StaticResource Mark}" StrokeThickness="4" Data="M8.5,7.5 L8.5,16.5 M15.5,7.5 L15.5,16.5"/>
+                            </Grid>
+                        </Button>
+                        <Button x:Name="Next" Style="{StaticResource Round}" AutomationProperties.Name="Next song">
+                            <Path Style="{StaticResource Mark}" Data="M6.5,7 L14,12 L6.5,17 Z M17.5,7 L17.5,17"/>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <ToggleButton x:Name="ShowLyrics" Style="{StaticResource Switch}" Content="Lyrics on desktop" Margin="0,0,20,0" VerticalAlignment="Center"/>
+                        <ToggleButton x:Name="Tune" Style="{StaticResource Pill}" VerticalAlignment="Center" AutomationProperties.Name="Tune">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE9E9;" FontFamily="{StaticResource Icons}" FontSize="14" FontWeight="Normal" VerticalAlignment="Center" Margin="0,1,9,0"/>
+                                <TextBlock Text="Tune"/>
+                            </StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
                 </Grid>
             </StackPanel>
 
@@ -494,7 +578,7 @@
                             </Grid>
                         </ControlTemplate>
                     </ScrollViewer.Template>
-                    <StackPanel Margin="22,13,22,13">
+                    <StackPanel x:Name="Choices" Margin="22,13,22,13">
                         <Grid Margin="0,0,0,8">
                             <TextBlock Text="Your desktop" Style="{StaticResource Heading}"/>
                             <Border HorizontalAlignment="Right" CornerRadius="10" Background="{StaticResource Glass}">
@@ -505,7 +589,7 @@
                                 </StackPanel>
                             </Border>
                         </Grid>
-                        <Border x:Name="Monitor" HorizontalAlignment="Center" BorderBrush="#38FFFFFF" BorderThickness="1" CornerRadius="11" Padding="1"/>
+                        <Canvas x:Name="Desk" HorizontalAlignment="Center" KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="Screen"/>
                         <DockPanel Margin="0,6,0,0">
                             <TextBlock Text="A" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,8,0"/>
                             <TextBlock Text="A" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,-3,2,0" DockPanel.Dock="Right"/>

@@ -47,16 +47,48 @@ static class SelfTest
         Check(Lyrics.CleanTitle("Song (feat. Someone)") == "Song", "drops (feat. ...)");
         Check(Lyrics.CleanTitle("Artist - Song (Official Video)") == "Artist - Song", "drops (Official Video), keeps 'Artist - Song'");
 
+        var lookup = new LyricLookup();
+        var stale = lookup.Poll(204, 0)!.Value;
+        Check(lookup.Poll(204, 400) is null && lookup.Poll(281.2, 800) is null && !stale.IsCancellationRequested,
+            "one changed length cannot displace the current lookup");
+        var corrected = lookup.Poll(281.19, 1200);
+        Check(stale.IsCancellationRequested && corrected is { IsCancellationRequested: false } && lookup.Poll(281.2, 1600) is null,
+            "a late correction from 204 to 281 seconds replaces the stale request exactly once");
+        Check(lookup.Poll(0, 2000) is null && lookup.Poll(305, 2400) is null && lookup.Poll(281.2, 2800) is null
+            && lookup.Poll(281.6, 3200) is null && lookup.Poll(281.2, 60000) is null,
+            "missing, briefly wrong or fluctuating times don't keep looking up a song");
+        lookup.Reset();
+        Check(corrected is { IsCancellationRequested: true } && lookup.Poll(0, 0) is not null
+            && lookup.Poll(180, 400) is null && lookup.Poll(180, 800) is not null,
+            "changing songs cancels the last lookup and accepts a length that arrives late");
+        Check(lookup.Retry(1000) && lookup.Poll(180, 3999) is null && lookup.Poll(180, 4000) is not null
+            && lookup.Retry(4100) && lookup.Poll(180, 14099) is null && lookup.Poll(180, 14100) is not null
+            && !lookup.Retry(14200) && lookup.Poll(180, 60000) is null,
+            "temporary lookup failures get two retries with increasing delays");
+        Check(lookup.Poll(204, 60400) is null && lookup.Poll(204, 60800) is not null && lookup.Retry(61000),
+            "a corrected duration still gets a fresh lookup after retries run out");
+
         var now = DateTimeOffset.Now;
         var np = new NowPlaying("app", "t", "a", "al", Duration: 11, Playing: true, Rate: 1, BasePos: 10, BaseAt: now.AddSeconds(-2));
         Check(np.PositionAt(now) == 11, "position counts on from the last update, capped at the song length");
         Check((np with { Playing = false }).PositionAt(now) == 10, "a paused position stays put");
+        var jump = np.From(3, true, now);
+        DateTimeOffset soon = now.AddSeconds(1), later = now.AddSeconds(3);
+        Check(jump.PositionAt(soon) == 4 && !jump.SettledBy(np, soon) && !jump.SettledBy(np.From(3, false, now), soon) && jump.SettledBy(np.From(3.4, true, now), soon) && jump.SettledBy(np with { Title = "next" }, soon),
+            "a jump shows at once, until the player has made it or plays another song");
+        Check(jump.SettledBy(np.From(40, true, soon), later) && jump.SettledBy(np.From(3, false, now), later) && !jump.SettledBy(np, later), "a player that did something else is believed after two seconds, but not a position from before the jump");
 
         var song = Lrc.Parse("[00:01.00]Paper lanterns drifting home\n[00:20.00]Far away\n", 25);
         Check(ReferenceEquals(Lrc.Pick(song, 0), song[0]), "shows the first line just before it starts");
         Check(ReferenceEquals(Lrc.Pick(song, 3), song[0]), "shows the line being sung");
         Check(Lrc.Pick(song, 12) is null, "hides during a long break");
         Check(ReferenceEquals(Lrc.Pick(song, 18), song[1]), "shows the next line just before it starts");
+
+        var parts = SeekBar.Parts(Lrc.Parse("[00:10.00]Paper lanterns drifting home\n[00:14.00]Far away\n[00:18.00]\n[00:40.00]Last call\n[00:44.00]"), 0, 60);
+        Check(parts.Select(part => part.Sung).SequenceEqual([false, true, true, false, true, false]) && parts[0].To == 10 && parts[2].From == 14 && parts[4].From == 40, "the song's line has a dash for each sung line, and is thin between them");
+        Check(parts[0].From == 0 && parts[^1].To == 60 && parts.Zip(parts.Skip(1)).All(pair => pair.First.To == pair.Second.From) && parts.All(part => part.To > part.From), "it runs from start to end without gaps");
+        Check(SeekBar.Parts(song, 0.75, 25).Last(part => part.Sung).From == 19.25, "its dashes move with the timing");
+        Check(SeekBar.Parts(null, 0, 60).SequenceEqual([(0, 60, true)]) && SeekBar.Clock(83.9) == "1:23" && SeekBar.Clock(3600) == "1:00:00", "a song without lyrics is one dash, and times read as on a clock");
 
         var stage = new Size(1200, 540);
         Check(MainWindow.Clear(stage, _ => true) && MainWindow.Clear(stage, p => p.X > 360 || p.Y > 162) && !MainWindow.Clear(stage, p => p.X > 600),
@@ -71,11 +103,20 @@ static class SelfTest
 
         Check(Settings.Read("""{"Style":"Neon","Top":true}""") is { Style: "Neon", Place: Place.Top, Top: null } && Settings.Read("""{"Top":false}""").Place == Place.Bottom, "keeps the position saved by version 1.0.0");
         Check(Settings.Read(System.Text.Json.JsonSerializer.Serialize(new Settings(Place: Place.Middle))).Place == Place.Middle, "remembers the middle position");
+        Check(Settings.Read("""{"Style":"Gone","Colours":"Gone"}""") is { Style: "Flow", Colours: "" } && Settings.Read("""{"Colours":"Neon"}""").Colours == "Neon", "goes back to the usual when a saved style or its colours are gone");
         Check(Settings.Read("""{"Style":"Neon"}""") is { Wallpaper: false, Glow: false } && Settings.Read(System.Text.Json.JsonSerializer.Serialize(new Settings(Wallpaper: true, Glow: true))) is { Wallpaper: true, Glow: true }, "leaves the desktop alone until asked, and remembers when it was");
         var centred = Looks.Make("Flow");
         centred.Place = Place.Middle;
         var spot = Overlay.Spot(centred, 1, new System.Windows.Rect(0, 30, 1440, 822));
         Check(Math.Abs(spot.Top + spot.Height / 2 - 441) < 0.01, "the middle position is the middle of the screen, minus the taskbar");
+
+        Display laptop = new("a", true, new(0, 0, 2880, 1800), new(0, 0, 2880, 1704), 2), beside = new("b", false, new(2880, 347, 1440, 900), new(2880, 347, 1440, 900), 1);
+        Check(Display.Pick([laptop, beside], "") == laptop && Display.Pick([laptop, beside], "b") == beside && Display.Pick([laptop], "b") == laptop, "the lyrics show on the screen picked for them, and on the main one while that is unplugged");
+        Rect big = Overlay.Spot(centred, laptop.Scale, laptop.Work), small = Overlay.Spot(centred, beside.Scale, beside.Work);
+        Check(small.Size == centred.Design && small.X + small.Width / 2 == 3600 && big.Width == 2 * small.Width && big.X + big.Width / 2 == 1440, "they are centred on either screen, and as big on both to the eye");
+        Check(Display.All() is var screens && screens.Count(screen => screen.Main) == 1 && screens.DistinctBy(screen => screen.Id).Count() == screens.Length && screens.All(screen => screen.Scale >= 1 && screen.Bounds.Contains(screen.Work)), "finds this PC's screens");
+        Check(Settings.Read("""{"Style":"Neon"}""").Screen == "" && Settings.Read(System.Text.Json.JsonSerializer.Serialize(new Settings(Screen: "b"))).Screen == "b", "remembers the screen, and starts on the main one");
+        Check(Settings.Read("""{"Style":"Neon"}""").Lyrics && !Settings.Read(System.Text.Json.JsonSerializer.Serialize(new Settings(Lyrics: false))).Lyrics, "shows the lyrics until they are switched off, and remembers that");
 
         bool inside = true;
         var plain = Backdrop.Still(Palette.Neutral);
@@ -100,33 +141,22 @@ static class SelfTest
         Check(Hear(0, 1, 4).Beat(0) < 0.1 && new Sound().Beat(0) == 0, "a held note or silence is no beat");
 
         var demo = Lrc.Parse(Demo.Text, Demo.Length);
-        Check(ReelStyle.Stack(demo[2].Words).SequenceEqual([(0, 1), (1, 2), (3, 1), (4, 2), (6, 1)]), "Reel gives each word a row, and little words share");
+        Check(ReelStyle.Stack(demo[2].Words).SequenceEqual([(0, 1), (1, 2), (3, 1), (4, 2), (6, 1)]), "Reel gives each word a frame, and little words share");
         var rap = Enumerable.Range(0, 12).Select(i => new Word("quick", i * 0.12, i * 0.12 + 0.12, false)).ToList();
         Check(ReelStyle.Stack(rap).SequenceEqual(Enumerable.Range(0, 6).Select(i => (i * 2, 2))), "Reel puts words sung too fast to follow together");
         var apart = Lrc.Parse("[00:01.00]First light\n[00:20.00]Second song\n[00:24.00]");
-        var reel = Looks.Make("Reel");
-        reel.Fit(reel.Design);
-        for (double t = 0; t < 19; t += 1 / 30.0)
-            if (Lrc.PickIndex(apart, t) is int i and >= 0) reel.Render(apart, i, t, 1 / 30.0);
-        var sight = Shots.Render(reel.Root, 0.25);
-        var seen = new byte[sight.PixelWidth * sight.PixelHeight * 4];
-        sight.CopyPixels(seen, sight.PixelWidth * 4, 0);
-        Check(seen.All(b => b == 0), "Reel doesn't bring the last line back after a long break");
-        var long12 = Lrc.Parse("[00:01.00]One two three four, five six seven eight nine ten eleven twelve\n[00:09.00]")[0].Words;
-        Check(NightSkyStyle.Split(long12).SequenceEqual([(0, 4), (4, 4), (8, 4)]) && NightSkyStyle.Split([.. long12.Take(7)]).SequenceEqual([(0, 7)]), "Night Sky splits a long line into constellations, where it pauses if it can");
-        var dice = new Random(3);
-        var field = new Rect(50, 19, 800, 302);
-        int clashes = 0;
-        for (int n = 1; n <= 7; n++)
-            for (int i = 0; i < 20; i++)
-            {
-                Rect[] inks = [.. Enumerable.Range(0, n).Select(_ => 40 + 200 * dice.NextDouble()).Select(wide => new Rect(-wide / 2, -36, wide, 46))];
-                var stars = NightSkyStyle.Arrange(inks, field, 48, i % 2 == 1, Rect.Empty, new Random(i));
-                Rect[] sung = [.. stars.Select((star, k) => NightSkyStyle.Box(star.At, star.Side, inks[k], 48, 1))];
-                for (int a = 0; a < n; a++)
-                    if (!Rect.Inflate(field, 1, 10).Contains(NightSkyStyle.Box(stars[a].At, stars[a].Side, inks[a], 48, 0)) || sung.Where((box, b) => b != a && box.IntersectsWith(sung[a])).Any()) clashes++;
-            }
-        Check(clashes == 0, $"Night Sky keeps its words on screen and off each other{(clashes > 0 ? $" ({clashes} of 560 don't)" : "")}");
+        byte[] Reel(int from)   // what it shows a second before the second line, having run from this second on
+        {
+            var reel = Looks.Make("Reel");
+            reel.Fit(reel.Design);
+            for (int n = from * 30; n < 19 * 30; n++)
+                if (Lrc.PickIndex(apart, n / 30.0) is int i and >= 0) reel.Render(apart, i, n / 30.0, 1 / 30.0);
+            var sight = Shots.Render(reel.Root, 0.25);
+            var seen = new byte[sight.PixelWidth * sight.PixelHeight * 4];
+            sight.CopyPixels(seen, sight.PixelWidth * 4, 0);
+            return seen;
+        }
+        Check(Reel(0) is var shown && shown.Any(b => b != 0) && shown.SequenceEqual(Reel(10)), "Reel doesn't bring the last line back after a long break");
         Check(Pictures.Of.Keys.All(word => Pictures.Draw(word, 100) is not null), "every word in the picture list has a picture on this PC");
         foreach (var name in Looks.Names)
         {

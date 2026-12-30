@@ -411,7 +411,7 @@ sealed class Glow(bool demo)
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern nint CreateWindowEx(uint extended, string kind, string title, uint style, int x, int y, int width, int height, nint parent, nint menu, nint module, nint data);
     [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(nint window, uint key, byte alpha, uint flags);
     [DllImport("user32.dll")] static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SetProp(nint window, string name, nint value);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern bool SetProp(nint window, string name, nint value);
     [DllImport("user32.dll")] static extern bool DestroyWindow(nint window);
     [DllImport("user32.dll")] static extern nint GetWindow(nint window, uint which);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(nint window, StringBuilder name, int size);
