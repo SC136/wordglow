@@ -92,11 +92,12 @@ public sealed class NeonStyle : LyricStyle
         var words = line.Words;
         int star = Stressed(words);
         var script = Pick("Harlow Solid, Segoe Script", FontWeights.Normal, Face.Length > 0 ? FontStyles.Normal : FontStyles.Italic);
+        double up = Reach(words.Select(word => Draw(word.Text, script, 1).Shape), 0.78, 0).Up;
         for (double size = 104; ; size *= 0.93)
         {
             var set = words.Select(word => Draw(word.Text, script, size)).ToList();
             var widths = set.Select(s => s.Width).ToList();
-            double gap = size * 0.24, row = size * 1.02;
+            double gap = size * 0.24, row = size * (up + 0.24);
             var rows = Wrap(words, widths, gap, Room.Width - 70);
             if ((rows.Count * row > Room.Height - 40 || widths.Max() > Room.Width - 60) && size > 24) continue;
 
@@ -113,7 +114,7 @@ public sealed class NeonStyle : LyricStyle
                     var (dark, lit) = Bend(set[w].Shape, size, w == star ? Colours.Second : Colours.Accent);
                     var sheet = new Canvas();
                     foreach (var layer in dark.Concat(lit)) sheet.Children.Add(layer);
-                    Put(sign.Panel, sheet, Room.Width / 2 + across[i], top + r * row + size * 0.78);
+                    Put(sign.Panel, sheet, Room.Width / 2 + across[i], top + r * row + size * up);
                     sign.Tubes.Add(new Tube { Word = words[w], Lit = lit, Seed = random.NextDouble() });
                 }
             }

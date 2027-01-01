@@ -9,7 +9,7 @@ namespace WordGlow;
 /// <summary>A record rises over the edge of the screen like a sun, and the lyrics ride round its rim, each word turning to the top as it is sung.</summary>
 public sealed class VinylStyle : LyricStyle
 {
-    const double Radius = 560, Lift = 9, Size = 66;   // Lift: how far the words stand off the rim
+    const double Radius = 560, Lift = 9, Near = 3, Size = 66;   // Lift: how far the words stand off the rim. Near: how close their accents may come
 
     sealed class Cell
     {
@@ -20,7 +20,7 @@ public sealed class VinylStyle : LyricStyle
     sealed class Ring
     {
         public required int Index;
-        public required (Word Word, double Angle)[] Words;   // where each word's middle is, in degrees round the ring
+        public required (Word Word, double Angle, double Wide)[] Words;   // where each word's middle is and how much it takes up, in degrees round the ring
         public readonly Canvas Panel = new();
         public readonly List<Cell> Cells = [];
         public double Alpha, Offset;   // Offset: where on the record this line was written
@@ -57,26 +57,27 @@ public sealed class VinylStyle : LyricStyle
     public override void Render(IReadOnlyList<Line> lines, int index, double t, double dt)
     {
         if (!_built) Press();
+        int way = Way(lines[index].Text);
         if (index != _at)
         {
             bool jump = _at < 0;
             _at = index;
-            var ring = Write(lines[index], index);
+            var ring = Write(lines[index], index, way);
             // Each line is written further round the record, so the next one comes round as the last leaves.
-            ring.Offset = jump ? 0 : _angle.Value + 64;
+            ring.Offset = jump ? 0 : _angle.Value + way * 64;
             ring.Panel.RenderTransform = new RotateTransform(Up * ring.Offset);
             _rings.Add(ring);
             _spinner.Children.Add(ring.Panel);
-            if (jump) _angle = new() { Value = ring.Words[0].Angle - 26 };
+            if (jump) _angle = new() { Value = ring.Words[0].Angle - way * 26 };
         }
 
         var current = _rings[^1];
-        double target = current.Words[0].Angle;
-        foreach (var (word, angle) in current.Words)
-            if (t >= word.Start - 0.1) target = angle;
+        var (word, target, wide) = current.Words[Math.Max(0, Array.FindLastIndex(current.Words, w => t >= w.Word.Start - 0.1))];
         // Short lines sit still in the middle; long ones turn so the word being sung is near the top.
-        double half = (current.Words[^1].Angle - current.Words[0].Angle) / 2, centre = (current.Words[^1].Angle + current.Words[0].Angle) / 2;
+        double half = Math.Abs(current.Words[^1].Angle - current.Words[0].Angle) / 2, centre = (current.Words[^1].Angle + current.Words[0].Angle) / 2;
         target = current.Offset + centre + (target - centre) * Math.Clamp((half - 9) / 14, 0.25, 0.85);
+        // A word longer than the part of the rim that shows goes past as it is sung.
+        target += way * Math.Max(0, wide - 60) * (Math.Clamp((t - word.Start) / Math.Max(0.1, word.End - word.Start), 0, 1) - 0.5);
         double at = _angle.Pull(target, dt, 60, 12);
         _turn.Angle = -Up * at;
         _dust.Angle = -Up * at - Up * t * 9;
@@ -103,14 +104,14 @@ public sealed class VinylStyle : LyricStyle
         }
     }
 
-    Ring Write(Line line, int index)
+    Ring Write(Line line, int index, int way)
     {
         var face = Pick("Cooper, Arial Rounded MT, Segoe UI Black", FontWeights.Black);
         double cap = Size * (face.CapsHeight > 0 ? face.CapsHeight : 0.7);
         // The baseline runs round the rim; hung from the top, the letters stand on the inside of the curve instead.
-        double baseline = Up > 0 ? Radius + Lift : Radius + Lift + cap, perDegree = baseline * Math.PI / 180;
+        double baseline = Radius + (Up > 0 ? Lift : Near + Reach(line.Words.Select(word => Draw(word.Text, face, Size).Shape), Lift - Near + cap, 0).Up), perDegree = baseline * Math.PI / 180;
         double angle = 0, gap = Size * 0.3 / perDegree;
-        var ring = new Ring { Index = index, Words = new (Word, double)[line.Words.Count] };
+        var ring = new Ring { Index = index, Words = new (Word, double, double)[line.Words.Count] };
         var halos = new Canvas();
         ring.Panel.Children.Add(Cached(halos, 0.4));
         for (int w = 0; w < ring.Words.Length; w++)
@@ -118,10 +119,12 @@ public sealed class VinylStyle : LyricStyle
             var word = line.Words[w];
             if (w > 0 && !word.Glued) angle += gap;
             var letters = Spell(word.Text, face, Size);
+            // Letters that join come as one piece. That is bent itself, or a long word would leave the rim and run out of the box.
+            if (letters.Count == 1 && word.Text.Length > 1) letters[0] = letters[0] with { Shape = Curve(letters[0].Shape, letters[0].Width / 2, Up * baseline) };
             double start = angle;
             angle += letters.Max(letter => letter.X + letter.Width) / perDegree;
             double middle = (start + angle) / 2;
-            ring.Words[w] = (word, middle);
+            ring.Words[w] = (word, way * middle, angle - start);
 
             // The word's letters, bent round the rim about its own middle.
             Canvas Bend(Func<Geometry, Path> draw)
@@ -135,7 +138,7 @@ public sealed class VinylStyle : LyricStyle
                 }
                 return bent;
             }
-            var place = new RotateTransform(Up * middle);
+            var place = new RotateTransform(Up * way * middle);
             var halo = Bend(shape => Halo(shape, Size));
             halo.RenderTransform = place;
             halos.Children.Add(halo);
@@ -153,6 +156,33 @@ public sealed class VinylStyle : LyricStyle
             ring.Cells.Add(cell);
         }
         return ring;
+    }
+
+    /// <summary>Bends a shape round a circle whose centre is this far below the middle of its baseline, or above it if less than 0.</summary>
+    internal static Geometry Curve(Geometry shape, double middle, double centre)
+    {
+        var flat = shape.GetFlattenedPathGeometry(0.05, ToleranceType.Absolute);
+        var bent = new StreamGeometry { FillRule = FillRule.Nonzero };
+        using (var pen = bent.Open())
+            foreach (var figure in flat.Figures)
+            {
+                var from = figure.StartPoint;
+                pen.BeginFigure(Bend(from), true, true);
+                foreach (var to in figure.Segments.SelectMany(s => s is PolyLineSegment many ? many.Points : [((LineSegment)s).Point]))
+                {
+                    int steps = (int)Math.Ceiling((to - from).Length / 8);   // straight edges bend too
+                    for (int i = 1; i <= steps; i++) pen.LineTo(Bend(from + (to - from) * i / steps), true, false);
+                    from = to;
+                }
+            }
+        bent.Freeze();
+        return bent;
+
+        Point Bend(Point p)
+        {
+            var (sin, cos) = Math.SinCos((p.X - middle) / centre);
+            return new Point(middle + (centre - p.Y) * sin, centre - (centre - p.Y) * cos);
+        }
     }
 
     static Matrix Around(double degrees, Vector from)

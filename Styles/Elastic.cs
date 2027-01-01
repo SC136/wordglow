@@ -15,7 +15,7 @@ public sealed class ElasticStyle : LyricStyle
     sealed class Strip
     {
         public required int Line;
-        public required List<(Word Word, Geometry Shape)> Words;   // set in one row, from x = 0, with the capitals' tops at y = 0 and their feet at 1
+        public required List<(Word Word, Geometry Shape)> Words;   // set in one row, from x = 0, with the letters' tops at y = 0 and their feet at 1
         public required double Width, Natural;   // Natural: how tall it would stand unstretched, at full width
         public Spring Weight;
         public bool Leaving;
@@ -120,6 +120,8 @@ public sealed class ElasticStyle : LyricStyle
         var widths = set.Select(s => s.Width).ToList();
         double gap = Size * 0.2;
         var block = Block();
+        double hair = cap * 0.03;   // how far round letters always stand out
+        var reach = set.Select(s => Reach([s.Shape], cap + hair, hair)).ToList();
 
         // Try every number of rows; keep the one whose letters need the least stretching to fill the block.
         List<(int From, int Count)> best = [(0, words.Count)];
@@ -127,7 +129,7 @@ public sealed class ElasticStyle : LyricStyle
         for (double max = widths.Max(); max < widths.Sum() + gap * words.Count + 1; max *= 1.08)
         {
             var rows = Wrap(words, widths, gap, max);
-            double natural = rows.Sum(row => cap * block.Width / RowWidth(row)), fit = Math.Abs(Math.Log(natural / (block.Height - Gap * (rows.Count - 1)))) + rows.Count * 0.02;
+            double natural = rows.Sum(row => (Tall(row).Up + Tall(row).Down) * block.Width / RowWidth(row)), fit = Math.Abs(Math.Log(natural / (block.Height - Gap * (rows.Count - 1)))) + rows.Count * 0.02;
             if (fit < least) (least, best) = (fit, rows);
         }
 
@@ -135,6 +137,7 @@ public sealed class ElasticStyle : LyricStyle
         {
             var parts = new List<(Word, Geometry)>();
             var across = Across(words, widths, row, gap);
+            var (up, down) = Tall(row);
             double left = double.MaxValue, right = double.MinValue;
             for (int i = 0; i < row.Count; i++)
             {
@@ -147,13 +150,20 @@ public sealed class ElasticStyle : LyricStyle
             for (int i = 0; i < row.Count; i++)
             {
                 var shape = set[row.From + i].Shape.Clone();
-                // From the row's own x to 0–width, and from cap height to 0–1, so painting only has to stretch it.
-                shape.Transform = new MatrixTransform(1, 0, 0, 1 / cap, across[i] - left, 1);
+                // From the row's own x to 0–width, and from its height to 0–1, so painting only has to stretch it.
+                shape.Transform = new MatrixTransform(1, 0, 0, 1 / (up + down), across[i] - left, up / (up + down));
                 shape.Freeze();
                 parts.Add((words[row.From + i], shape));
             }
-            return new Strip { Line = index, Words = parts, Width = right - left, Natural = cap * block.Width / (right - left) };
+            return new Strip { Line = index, Words = parts, Width = right - left, Natural = (up + down) * block.Width / (right - left) };
         }).ToList();
+
+        // A row is as tall as its capitals, or as their accents and whatever else stands out.
+        (double Up, double Down) Tall((int From, int Count) row)
+        {
+            var own = reach.GetRange(row.From, row.Count);
+            return (own.Max(r => r.Up) - hair, own.Max(r => r.Down) - hair);
+        }
 
         double RowWidth((int From, int Count) row) =>
             Enumerable.Range(row.From, row.Count).Sum(i => widths[i] + (i > row.From && !words[i].Glued ? gap : 0));

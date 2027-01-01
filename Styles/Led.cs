@@ -14,11 +14,11 @@ public sealed class LedStyle : LyricStyle
     /// <summary>A line set on the board: how bright each lamp is, and which word it belongs to.</summary>
     sealed class Sheet
     {
-        public required int Index;
+        public required int Index, Row, Tall;   // Row and Tall: how high a row and the whole line are, in lamps. A very long line is taller than the board
         public required byte[] Ink;
         public required short[] Owner;
         public required (Word Word, double X, double Y, double Width)[] Words;
-        public double Age, Gone = -1;
+        public double Age, Gone = -1, Up;   // Up: how far a line taller than the board has rolled up
         public int Rung = -1;   // the last word that sent a ripple
     }
 
@@ -73,9 +73,13 @@ public sealed class LedStyle : LyricStyle
         {
             current.Rung = w;
             var (_, x, y, width) = current.Words[w];
-            if (t < current.Words[w].Word.End + 0.2) _ripples.Add((0, x, y, Math.Clamp(width / 50, 0.45, 1)));   // not for words a seek jumped over
+            if (t < current.Words[w].Word.End + 0.2) _ripples.Add((0, x, y - Above(y), Math.Clamp(width / 50, 0.45, 1)));   // not for words a seek jumped over
         }
+        current.Up = Approach(current.Up, Above(current.Words[Math.Max(0, Array.FindLastIndex(current.Words, w => t >= w.Word.Start - 0.1))].Y), dt, 9);
         Light(t, dt);
+
+        // What has to roll out of the top to bring the row at this height up there: nothing, if the whole line fits.
+        double Above(double y) => Math.Clamp(Math.Floor((y - _top) / current.Row) * current.Row, 0, current.Tall - _tall);
     }
 
     /// <summary>Works out every lamp's brightness, then its colour and the glow around it.</summary>
@@ -91,7 +95,7 @@ public sealed class LedStyle : LyricStyle
                 double lit = Smooth((t - w.Word.Start + 0.04) / 0.07), hot = lit * (1 - Smooth((t - w.Word.End) / 0.3));
                 return 0.26 + 0.58 * lit + 0.42 * hot;
             }).ToArray();
-            return (sheet.Ink, sheet.Owner, Roll: (int)Math.Round(roll), On: on);
+            return (sheet.Ink, sheet.Owner, sheet.Tall, Roll: (int)Math.Round(roll + sheet.Up), On: on);
         }).ToArray();
 
         // Tens of thousands of lamps, 60 times a second: whatever a row, column or ripple shares is worked out once.
@@ -121,10 +125,10 @@ public sealed class LedStyle : LyricStyle
                 if (text)
                 {
                     v *= 0.45;   // quieter behind the words, to keep them clear
-                    foreach (var (ink, owner, roll, on) in boards)
+                    foreach (var (ink, owner, tall, roll, on) in boards)
                     {
                         int row = y - _top + roll;
-                        if (row < 0 || row >= _tall) continue;
+                        if (row < 0 || row >= tall) continue;
                         int cell = row * _columns + x;
                         if (ink[cell] > 0) v = Math.Max(v * (1 - ink[cell] / 255.0), ink[cell] / 255.0 * on[owner[cell]]);
                     }
@@ -210,45 +214,54 @@ public sealed class LedStyle : LyricStyle
     Sheet Set(Line line, int index)
     {
         var face = Pick("Bahnschrift, Segoe UI", FontWeights.Bold);
-        double tall = face.CapsHeight > 0 ? face.CapsHeight : 0.7;
+        double cap = face.CapsHeight > 0 ? face.CapsHeight : 0.7;
         var words = line.Words;
+        // A row is capitals, a gap above, and room below for the tails of g and y.
+        var (up, down) = Reach(words.Select(word => Draw(word.Text, face, 1).Shape), cap * 0.79 / 0.7, cap * 0.3);
+        bool rolls = false;
         for (int row = Math.Min(_tall, 40); ; row--)
         {
-            // A row is capitals, a gap above, and room below for the tails of g and y.
-            double size = row * 0.7 / tall, gap = Math.Max(2, row * 0.24);
+            double size = row / (up + down), gap = Math.Max(2, row * 0.24);
             var set = words.Select(word => Draw(word.Text, face, size)).ToList();
             var widths = set.Select(s => Math.Ceiling(s.Width)).ToList();
             var rows = Wrap(words, widths, gap, _columns - 6);
-            if ((rows.Count * row > _tall || widths.Max() > _columns - 4) && row > 9) continue;
+            bool high = rows.Count * row > _tall && !rolls;
+            if (high || widths.Max() > _columns - 4 && row > 6)
+            {
+                // Too long even in small rows: then two bigger ones show at a time, and the line rolls up as it is sung.
+                if (high && row <= 9) (rolls, row) = (true, Math.Max(6, _tall / 2) + 1);
+                continue;
+            }
 
+            int tall = Math.Max(_tall, rows.Count * row + _tall % row);   // so that it rolls by whole rows
             var visual = new DrawingVisual();
-            var owner = new short[_columns * _tall];
+            var owner = new short[_columns * tall];
             var places = new (Word, double, double, double)[words.Count];
             using (var dc = visual.RenderOpen())
             {
-                double top = Math.Floor((_tall - rows.Count * row) / 2.0);
+                double top = Math.Floor((tall - rows.Count * row) / 2.0);
                 for (int r = 0; r < rows.Count; r++)
                 {
                     var across = Across(words, widths, rows[r], gap);
                     for (int i = 0; i < rows[r].Count; i++)
                     {
                         int w = rows[r].From + i;
-                        double x = Math.Round(_columns / 2.0 + across[i]), baseline = top + r * row + Math.Round(row * 0.79);
+                        double x = Math.Round(_columns / 2.0 + across[i]), baseline = top + r * row + Math.Round(size * up);
                         dc.PushTransform(new TranslateTransform(x, baseline));
                         dc.DrawGeometry(Brushes.White, null, set[w].Shape);
                         dc.Pop();
                         places[w] = (words[w], x + widths[w] / 2, _top + baseline - row * 0.35, widths[w]);
-                        for (int oy = Math.Max(0, (int)top + r * row); oy < Math.Min(_tall, (int)top + (r + 1) * row); oy++)
+                        for (int oy = Math.Max(0, (int)top + r * row); oy < Math.Min(tall, (int)top + (r + 1) * row); oy++)
                             for (int ox = Math.Max(0, (int)x - 1); ox < Math.Min(_columns, x + widths[w] + 1); ox++) owner[oy * _columns + ox] = (short)w;
                     }
                 }
             }
-            var bitmap = new RenderTargetBitmap(_columns, _tall, 96, 96, PixelFormats.Pbgra32);
+            var bitmap = new RenderTargetBitmap(_columns, tall, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(visual);
-            var pixels = new int[_columns * _tall];
+            var pixels = new int[_columns * tall];
             bitmap.CopyPixels(pixels, _columns * 4, 0);
             // Half-covered lamps at the edges go mostly on or mostly off, so the letters stay sharp.
-            return new Sheet { Index = index, Owner = owner, Words = places, Ink = [.. pixels.Select(p => (byte)(255 * Smooth(((p >>> 24) / 255.0 - 0.25) / 0.45)))] };
+            return new Sheet { Index = index, Row = row, Tall = tall, Owner = owner, Words = places, Ink = [.. pixels.Select(p => (byte)(255 * Smooth(((p >>> 24) / 255.0 - 0.25) / 0.45)))] };
         }
     }
 }

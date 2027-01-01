@@ -23,7 +23,7 @@ public sealed class FlowStyle : LyricStyle
     sealed class Verse
     {
         public required int Index;
-        public required double Height;
+        public required double Height, Fit;   // Fit: how much smaller a long line is set
         public readonly Canvas Panel = new(), Soft = new(), Sharp = new();   // the same words, out of focus and in
         public readonly List<Cell> Cells = [];
         public readonly ScaleTransform Size = new();
@@ -43,7 +43,7 @@ public sealed class FlowStyle : LyricStyle
     double Between => Size * 0.2;
 
     public override string Name => "Flow";
-    public override Size Design => new(1060, 176);
+    public override Size Design => new(1060, 200);   // room for two rows, and two of the next line
     public override double Cameo => 3.6;
     public override Palette Own { get; } = Palette.Of("#7FA2FF", "#FF7A6B", "#F3F5FF", "#0B1030",
         ("#0A1450", 0.05, 0.1), ("#2347F5", 0.3, 0.35), ("#7A3BF0", 0.62, 0.2), ("#FF5F62", 0.98, 0.62), ("#0B0C2C", 0.2, 0.98), ("#3A1C8C", 0.7, 0.95));
@@ -114,7 +114,7 @@ public sealed class FlowStyle : LyricStyle
     void Show(Verse verse, double t)
     {
         double focus = Smooth(verse.Focus);
-        verse.Size.ScaleX = verse.Size.ScaleY = Away + (1 - Away) * focus;
+        verse.Size.ScaleX = verse.Size.ScaleY = verse.Fit * (Away + (1 - Away) * focus);
         verse.Panel.Opacity = verse.Alpha;
         verse.Soft.Opacity = 1 - focus;
         verse.Sharp.Opacity = focus;
@@ -131,7 +131,7 @@ public sealed class FlowStyle : LyricStyle
             cell.Lit.OpacityMask = p is > 0 and < 1 ? cell.Edge : null;   // only the word being sung pays for a mask
             cell.Glow.Opacity = glow < 0.02 ? 0 : glow * 0.9;
             cell.Rise.Y = Size * 0.1 * (1 - lit);
-            cell.Swell.ScaleX = cell.Swell.ScaleY = 1 + Math.Clamp(length - 0.45, 0, 0.6) * 0.12 * Math.Sin(Math.PI * Math.Clamp(p, 0, 1));   // held words swell
+            cell.Swell.ScaleX = cell.Swell.ScaleY = 1 + Math.Clamp(length - 0.45, 0, 0.6) * 0.12 * Math.Min(1, Size * 4 / cell.Width) * Math.Sin(Math.PI * Math.Clamp(p, 0, 1));   // held words swell, the longest ones less, or they would run into their neighbours
         }
     }
 
@@ -153,14 +153,18 @@ public sealed class FlowStyle : LyricStyle
         var set = line.Words.Select(word => Draw(word.Text, face, Size)).ToList();
         var widths = set.Select(s => s.Width).ToList();
         double gap = Size * 0.25;
+        // Long lines and words are set smaller, to stay in the box with the next line below them.
+        double fit = 1, most = Stage ? Room.Height * 0.8 + Size * 0.3 : (Room.Height - 14 - Between) / (1 + Away);
         var rows = Wrap(line.Words, widths, gap, Room.Width - 30);
-        var verse = new Verse { Index = index, Height = rows.Count * RowHeight };
+        while ((rows.Count * RowHeight * fit > most || widths.Max() * fit > Room.Width - 30) && fit > 0.4)
+            rows = Wrap(line.Words, widths, gap, (Room.Width - 30) / (fit *= 0.94));
+        var verse = new Verse { Index = index, Height = rows.Count * RowHeight * fit, Fit = fit };
         Canvas halos = new(), soft = new() { Effect = Stage ? Blur(Size * 0.09) : null };
         for (int r = 0; r < rows.Count; r++)
         {
             var across = Across(line.Words, widths, rows[r], gap);
             double left = Stage ? -across.Min() : 0;   // on the stage, big type hangs from the left edge
-            double y = -verse.Height / 2 + r * RowHeight + Size * 0.91;
+            double y = (r - rows.Count / 2.0) * RowHeight + Size * 0.91;
             for (int i = 0; i < rows[r].Count; i++)
             {
                 int w = rows[r].From + i;
@@ -172,10 +176,10 @@ public sealed class FlowStyle : LyricStyle
                 var shine = Fill(shape, Colours.Accent);
                 shine.Effect = Blur(Size * 0.5);
                 var edge = new LinearGradientBrush([new GradientStop(Colors.Black, 0), new GradientStop(Colors.Transparent, 1)]) { MappingMode = BrushMappingMode.Absolute };
-                var cell = new Cell { Word = line.Words[w], Width = width, Edge = edge, Lit = Cached(new Canvas { Children = { Fill(shape, Colours.Text) } }), Glow = Cached(new Canvas { Children = { shine } }, 0.4) };
+                var cell = new Cell { Word = line.Words[w], Width = width, Edge = edge, Lit = Cached(new Canvas { Children = { Fill(shape, Colours.Text) } }, fit), Glow = Cached(new Canvas { Children = { shine } }, 0.4) };
                 cell.Swell.CenterX = width / 2;
                 cell.Swell.CenterY = -Size * 0.3;
-                var dim = Cached(Fill(shape, Palette.Fade(Colours.Text, Stage ? 0.36 : 0.5)));
+                var dim = Cached(Fill(shape, Palette.Fade(Colours.Text, Stage ? 0.36 : 0.5)), fit);
                 Put(verse.Sharp, new Canvas { RenderTransform = new TransformGroup { Children = { cell.Swell, cell.Rise } }, Children = { dim, cell.Glow, cell.Lit } }, x, y);
                 verse.Cells.Add(cell);
             }

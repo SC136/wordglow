@@ -66,17 +66,17 @@ public sealed class ReelStyle : LyricStyle
 
     public override void Render(IReadOnlyList<Line> lines, int index, double t, double dt)
     {
-        if (t < _t - 0.3 || index != _line && (t > _t + 0.3 || Way(lines[index]) != _way)) Reset();   // after a break or a jump in the song, the strip starts afresh
+        if (t < _t - 0.3 || index != _line && (t > _t + 0.3 || Way(lines[index].Text) != _way)) Reset();   // after a break or a jump in the song, the strip starts afresh
         if (Page.Children.Count == 0) Page.Children.Add(_easel);
         (_t, _line) = (t, index);
         bool fresh = _frames.Count == 0;
         if (fresh)
         {
-            _way = Way(lines[index]);
+            _way = Way(lines[index].Text);
             Add(lines[index], index);
             _leader = _frames[0].Words[0].Word.Start - Lead > t ? _frames[0].At - _way * Pitch : double.NaN;
         }
-        while (Math.Abs(_frames[^1].At - _roll.Value) < 4 * Pitch && Lrc.NextSungIndex(lines, _frames[^1].Line + 1) is int next and >= 0 && Way(lines[next]) == _way) Add(lines[next], next);
+        while (Math.Abs(_frames[^1].At - _roll.Value) < 4 * Pitch && Lrc.NextSungIndex(lines, _frames[^1].Line + 1) is int next and >= 0 && Way(lines[next].Text) == _way) Add(lines[next], next);
 
         var now = _frames.FindLast(frame => frame.Words[0].Word.Start - Lead <= t);
         double target = now?.At ?? _leader;
@@ -102,8 +102,6 @@ public sealed class ReelStyle : LyricStyle
         _view.Append(new Matrix3D(size, 0, 0, 0, 0, size, 0, 0, 0, 0, 1, 0, Room.Width / 2, Room.Height / 2, 0, 1));
         _easel.InvalidateVisual();
     }
-
-    static int Way(Line line) => line.Text.Any(c => c is >= '\u0590' and <= '\u08FF') ? -1 : 1;
 
     const int Grain = 10;
     /// <summary>How the strip curves away from the lamp, every so many units along it: across, up and back, and which way it faces there.</summary>

@@ -148,9 +148,19 @@ public abstract class LyricStyle
             at[i] = x;
             x += widths[row.From + i];
         }
-        bool rightToLeft = words[row.From].Text.Any(c => c is >= '\u0590' and <= '\u08FF');
+        bool rightToLeft = Way(words[row.From].Text) < 0;
         for (int i = 0; i < row.Count; i++) at[i] = (rightToLeft ? x - at[i] - widths[row.From + i] : at[i]) - x / 2;
         return at;
+    }
+
+    /// <summary>Which way words follow each other: 1 to the right, −1 to the left, as in Arabic.</summary>
+    protected static int Way(string text) => text.Any(c => c is >= '\u0590' and <= '\u08FF') ? -1 : 1;
+
+    /// <summary>How far these words reach above and below the line: as far as the style makes room for, or further where accents or the signs of scripts such as Hindi need it.</summary>
+    protected static (double Up, double Down) Reach(IEnumerable<Geometry> words, double up, double down)
+    {
+        foreach (var ink in words.Select(word => word.Bounds)) (up, down) = (Math.Max(up, -ink.Top), Math.Max(down, ink.Bottom));
+        return (up, down);
     }
 
     /// <summary>A word's letters, for scripts whose letters stand alone. Others, such as Hindi and Arabic, stay whole because their letters join.</summary>

@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace WordGlow;
@@ -145,18 +146,44 @@ static class SelfTest
         var rap = Enumerable.Range(0, 12).Select(i => new Word("quick", i * 0.12, i * 0.12 + 0.12, false)).ToList();
         Check(ReelStyle.Stack(rap).SequenceEqual(Enumerable.Range(0, 6).Select(i => (i * 2, 2))), "Reel puts words sung too fast to follow together");
         var apart = Lrc.Parse("[00:01.00]First light\n[00:20.00]Second song\n[00:24.00]");
-        byte[] Reel(int from)   // what it shows a second before the second line, having run from this second on
+        static byte[] See(string style, IReadOnlyList<Line> lines, int from, int to, bool around = false)   // what a style shows after running from one second to another, or what it draws outside its box
         {
-            var reel = Looks.Make("Reel");
-            reel.Fit(reel.Design);
-            for (int n = from * 30; n < 19 * 30; n++)
-                if (Lrc.PickIndex(apart, n / 30.0) is int i and >= 0) reel.Render(apart, i, n / 30.0, 1 / 30.0);
-            var sight = Shots.Render(reel.Root, 0.25);
+            const double Edge = 40;
+            var look = Looks.Make(style);
+            look.Fit(look.Design);
+            look.Root.ClipToBounds = !around;
+            for (int n = from * 30; n < to * 30; n++)
+                if (Lrc.PickIndex(lines, n / 30.0) is int i and >= 0) look.Render(lines, i, n / 30.0, 1 / 30.0);
+            Canvas.SetLeft(look.Root, Edge);
+            Canvas.SetTop(look.Root, Edge);
+            var box = new Rect(Edge, Edge, look.Design.Width, look.Design.Height);
+            var scene = new Canvas { Width = box.Right + Edge, Height = box.Bottom + Edge, Children = { look.Root } };
+            if (around) scene.Clip = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(0, 0, scene.Width, scene.Height)), new RectangleGeometry(box));
+            var sight = Shots.Render(scene, 0.25);
             var seen = new byte[sight.PixelWidth * sight.PixelHeight * 4];
             sight.CopyPixels(seen, sight.PixelWidth * 4, 0);
             return seen;
         }
-        Check(Reel(0) is var shown && shown.Any(b => b != 0) && shown.SequenceEqual(Reel(10)), "Reel doesn't bring the last line back after a long break");
+        Check(See("Reel", apart, 0, 19) is var shown && shown.Any(b => b != 0) && shown.SequenceEqual(See("Reel", apart, 10, 19)), "Reel doesn't bring the last line back after a long break");
+
+        // Long lines, accents, the signs over Hindi, and a very long word. The record and the film run out of the box on purpose.
+        var wide = Lrc.Parse("""
+            [00:01.00]All the lights along the river are burning low tonight and I am walking home alone
+            [00:05.00]Every window that I pass is telling me the story that I never told to anyone before
+            [00:09.00]Été à Nîmes
+            [00:13.00]अविस्मरणीय मुलाकातें
+            [00:17.00]സ്വപ്നങ്ങളിലൂടെയൊഴുകിയെത്തുന്നു
+            [00:21.00]
+            """);
+        foreach (var name in Looks.Names.Except(["Vinyl", "Reel"]))
+        {
+            var cut = Enumerable.Range(0, 5).Where(i => See(name, wide, 1 + i * 4, 4 + i * 4, true).Where((_, b) => b % 4 == 3).Any(alpha => alpha > 128)).ToList();
+            Check(cut.Count == 0, $"the {name} style cuts nothing off long lines and tall letters{string.Concat(cut.Select(i => ": " + wide[i].Text))}");
+        }
+        var bar = VinylStyle.Curve(new RectangleGeometry(new Rect(0, -10, 600, 10)), 300, 569).Bounds;
+        Check(Math.Abs(bar.Top + 10) < 0.1 && Math.Abs(bar.Bottom - 569 * (1 - Math.Cos(300 / 569.0))) < 0.1, "Vinyl bends words of joined letters round the record");
+        byte[] Board(string last) => See("LED", Lrc.Parse($"[00:01.00]{string.Join(" ", Enumerable.Repeat("again", 60))} {last}\n[00:20.00]"), 1, 19);
+        Check(!Board("one").SequenceEqual(Board("two")), "LED rolls a line too long for the board up to its last word");
         Check(Pictures.Of.Keys.All(word => Pictures.Draw(word, 100) is not null), "every word in the picture list has a picture on this PC");
         foreach (var name in Looks.Names)
         {

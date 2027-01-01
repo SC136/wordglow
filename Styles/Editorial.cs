@@ -79,12 +79,13 @@ public sealed class EditorialStyle : LyricStyle
         spread.Panel.Children.Add(spread.Halos);
         var display = Pick("Bodoni MT, Georgia", FontWeights.Normal, FontStyles.Italic);
         var small = Pick("Segoe UI Variable Text, Segoe UI", FontWeights.SemiBold);
+        double up = Reach(words.Select(word => Draw(word.Text, display, 1).Shape), 0.72, 0).Up;
         for (double size = 128; ; size *= 0.94)
         {
             double Of(int w) => w == star ? size : IsMinor(words[w]) ? size * 0.27 : size * 0.86;
             var spelled = words.Select((word, w) => Spell(IsMinor(word) ? word.Text.ToLowerInvariant() : word.Text, IsMinor(word) && w != star ? small : display, Of(w))).ToList();
             var widths = spelled.Select(s => s.Max(g => g.X + g.Width)).ToList();
-            double gap = size * 0.2, row = size * 0.92;
+            double gap = size * 0.2, row = size * (up + 0.2);
             var rows = Wrap(words, widths, gap, Room.Width - 60);
             if ((rows.Count * row > Room.Height - 20 || widths.Max() > Room.Width - 50) && size > 26) continue;
 
@@ -112,7 +113,7 @@ public sealed class EditorialStyle : LyricStyle
                             Halo = Cached(new Canvas { Children = { Halo(shape, Math.Max(30, Of(w) * 0.6)) } }, 0.5),
                         };
                         // Small words hang from the middle of the row, beside the big ones.
-                        double left = Room.Width / 2 + step + across[i] + x, y = top + r * row + size * 0.72 - (IsMinor(words[w]) && w != star ? size * 0.13 : 0);
+                        double left = Room.Width / 2 + step + across[i] + x, y = top + r * row + size * up - (IsMinor(words[w]) && w != star ? size * 0.13 : 0);
                         Put(spread.Halos, glyph.Halo, left, y);
                         Put(spread.Panel, new Canvas { Children = { glyph.Soft, glyph.Sharp }, RenderTransform = glyph.Move }, left, y);
                         spread.Glyphs.Add(glyph);
